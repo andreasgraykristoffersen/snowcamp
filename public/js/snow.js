@@ -7,15 +7,16 @@ const dist = (x, z, p) => Math.hypot(x - p.x, z - p.z);
 
 const POND = { x: 13, z: -5, r: 6 };
 const HILL = { x: 1, z: -22 };
-const CABIN = { x: -14, z: -9, w: 7, d: 5.6, rot: 0.55 };
+const CABINS = [[-14, -9, 0.55, 0xc23a24], [-21.5, 0.5, 1.5, 0x2f7f8f], [-19, 11, 2.05, 0xe0a02c]].map(([x, z, rot, door]) => ({ x, z, rot, door, w: 7, d: 5.6 }));
 const EDGE = 30, GATE = { x: -12, z: 17 };
 const ICE_Y = -0.1;
 
 // Snow height, before ice
 function snowY(x, z) {
   const r = Math.hypot(x, z);
-  const flat = smooth(6, 11, r) * smooth(6, 9, dist(x, z, POND)) * smooth(5, 8, dist(x, z, CABIN));
-  let y = 0.32 * (Math.sin(x * 0.33 + 1) * Math.cos(z * 0.29) + 0.4 * Math.sin(x * 0.8 + z * 0.6)) * flat;
+  const flat = smooth(6, 11, r) * smooth(6, 9, dist(x, z, POND));
+  const flat2 = CABINS.reduce((f, c) => f * smooth(5, 8, dist(x, z, c)), flat);
+  let y = 0.32 * (Math.sin(x * 0.33 + 1) * Math.cos(z * 0.29) + 0.4 * Math.sin(x * 0.8 + z * 0.6)) * flat2;
   const dh = dist(x, z, HILL);
   y += 5 * Math.exp(-(dh * dh) / 46);
   y -= 0.3 * (1 - smooth(5.3, 6.5, dist(x, z, POND)));
@@ -38,7 +39,8 @@ function collide(p, radius) {
     const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = c.r + radius;
     if (d < min && d > 0.0001) { p.x = c.x + (dx / d) * min; p.z = c.z + (dz / d) * min; }
   }
-  const { lx, lz } = toCabin(p.x, p.z);
+  for (const CABIN of CABINS) {
+  const { lx, lz } = toCabin(p.x, p.z, CABIN);
   const hx = CABIN.w / 2 + radius, hz = CABIN.d / 2 + radius;
   if (Math.abs(lx) < hx && Math.abs(lz) < hz) {
     const px = hx - Math.abs(lx), pz = hz - Math.abs(lz);
@@ -46,16 +48,16 @@ function collide(p, radius) {
     const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
     p.x = CABIN.x + nx * c + nz * s; p.z = CABIN.z - nx * s + nz * c;
   }
+  }
   const r = Math.hypot(p.x, p.z);
   if (r > EDGE) { p.x *= EDGE / r; p.z *= EDGE / r; }
 }
-function toCabin(x, z) {
+function toCabin(x, z, CABIN) {
   const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot), dx = x - CABIN.x, dz = z - CABIN.z;
   return { lx: dx * c - dz * s, lz: dx * s + dz * c };
 }
 function inCabin(x, y, z, pad = 0) {
-  const { lx, lz } = toCabin(x, z);
-  return y < 4.6 && Math.abs(lx) < CABIN.w / 2 + pad && Math.abs(lz) < CABIN.d / 2 + pad;
+  return y < 4.6 && CABINS.some((c) => { const { lx, lz } = toCabin(x, z, c); return Math.abs(lx) < c.w / 2 + pad && Math.abs(lz) < c.d / 2 + pad; });
 }
 
 const rnd = random(7);
@@ -141,7 +143,7 @@ export function buildSnow() {
   const spots = [];
   for (let i = 0; i < 1500 && spots.length < 190; i++) {
     const a = rnd() * Math.PI * 2, r = 18 + Math.pow(rnd(), 0.8) * 44, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (r < EDGE + 1.5 && (rnd() < 0.72 || dist(x, z, POND) < 9 || dist(x, z, CABIN) < 8 || dist(x, z, HILL) < 10 || dist(x, z, GATE) < 5)) continue;
+    if (r < EDGE + 1.5 && (rnd() < 0.72 || dist(x, z, POND) < 9 || CABINS.some((c) => dist(x, z, c) < 6.5) || dist(x, z, HILL) < 10 || dist(x, z, GATE) < 5)) continue;
     if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 2.3)) continue;
     const s = 0.8 + rnd() * 0.75;
     spots.push({ x, z, s });
@@ -172,7 +174,7 @@ export function buildSnow() {
   solid(scene, bark, wood); solid(scene, ends, endWood);
 
   buildFire(scene, tick);
-  buildCabin(scene, tick);
+  CABINS.forEach((c) => buildCabin(scene, tick, c));
   buildLights(scene, tick);
   buildSnowman(scene);
   buildGate(scene);
@@ -200,7 +202,7 @@ export function buildSnow() {
   return {
     group: scene, fog: new THREE.Fog(0x24315f, 30, 110), snow: true, groundY, collide, ice: onIce, blocked: (x, y, z, pad) => inCabin(x, y, z, pad), seats: SEATS, uses: [],
     portals: [{ x: GATE.x, z: GATE.z + 0.6, r: 1.3, to: 'Garden' }],
-    places: [{ name: 'Snow village', x: 0, z: 8.6, rot: Math.PI }, { name: 'Ice rink', x: 6.6, z: -1.6, rot: 2.06 }],
+    places: [{ name: 'Snow village', x: 0, z: 8.6, rot: Math.PI }, { name: 'Cabins', x: -14.2, z: 1.6, rot: -1.75 }, { name: 'Ice rink', x: 6.6, z: -1.6, rot: 2.06 }],
     update: (dt, t, cam) => tick.forEach((f) => f(dt, t, cam)),
   };
 }
@@ -256,7 +258,7 @@ function buildFire(scene, tick) {
   });
 }
 
-function buildCabin(scene, tick) {
+function buildCabin(scene, tick, CABIN) {
   const c = new THREE.Group(), { w, d } = CABIN;
   c.position.set(CABIN.x, 0, CABIN.z);
   c.rotation.y = CABIN.rot;
@@ -288,7 +290,7 @@ function buildCabin(scene, tick) {
   solid(c, [box(0.95, 0.2, 0.95, 1.9, H + 2.8, -0.9)], mat(0xeaf1fd));
   // door, windows
   const f = d / 2 + 0.03;
-  solid(c, [box(1.25, 2.1, 0.14, 0, 1.05, f)], mat(0xc23a24));
+  solid(c, [box(1.25, 2.1, 0.14, 0, 1.05, f)], mat(CABIN.door));
   solid(c, [at(new THREE.SphereGeometry(0.07, 8, 8), 0.42, 1.05, f + 0.12)], mat(0xf0c25a, { metalness: 0.6, roughness: 0.3 }));
   const frame = [box(0.12, 2.25, 0.2, -0.7, 1.1, f), box(0.12, 2.25, 0.2, 0.7, 1.1, f), box(1.52, 0.12, 0.2, 0, 2.2, f)], glass = [];
   for (const x of [-2.15, 2.15]) {

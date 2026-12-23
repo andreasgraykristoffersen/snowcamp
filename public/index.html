@@ -44,7 +44,16 @@
       <canvas id="face-canvas" width="160" height="160" tabindex="0" role="img" aria-label="Your picture. Drag it or use the arrow keys to move it."></canvas>
       <label>Zoom <input type="range" id="face-zoom" min="1" max="4" step="0.02" value="1"></label>
     </div>
-    <p class="hint">Everyone in the lobby will see it.</p>
+    <h2>3D file</h2>
+    <div class="row"><button type="button" id="model-pick">Use a 3D file</button><button type="button" id="model-drop" hidden>Remove 3D file</button></div>
+    <input type="file" id="model-file" multiple hidden>
+    <div id="model-edit" hidden>
+      <label class="sl">Size <input type="range" id="model-size" min="0.4" max="1.5" step="0.02" value="1"></label>
+      <div class="row"><button type="button" id="model-turn">Turn around</button><button type="button" id="model-tip">Tip over</button></div>
+      <label class="tick"><input type="checkbox" id="model-limbs"> Move arms and legs</label>
+    </div>
+    <p class="hint">Be your own character. Works with GLB, GLTF, OBJ, FBX, STL and PLY. If the file has pictures or an MTL with it, pick them all together, or drop them here.</p>
+    <p class="hint">Everyone in the lobby will see your character.</p>
   </div>
   <p id="gate-error" role="alert"></p>
   <button id="enter" class="main">Enter lobby</button>
@@ -54,22 +63,22 @@
 <div id="hud" hidden>
   <div id="top">
     <button id="lock-btn" class="mouse" aria-pressed="false">Shift lock <kbd>Shift</kbd></button>
-    <button id="full-btn">Full screen</button>
+    <button id="full-btn"><span>Full screen</span> <kbd>F</kbd></button>
     <button id="gfx-btn">Graphics: Auto</button>
     <button id="help-btn" class="mouse" aria-expanded="false" aria-controls="help">Controls</button>
   </div>
   <dl id="help" hidden>
     <div><dt>W A S D</dt><dd>Walk</dd></div><div><dt>Space</dt><dd>Jump</dd></div><div><dt>Shift</dt><dd>Shift lock</dd></div>
-    <div><dt>Click, F</dt><dd>Kick, or throw a snowball</dd></div><div><dt>Drag</dt><dd>Look around</dd></div><div><dt>E</dt><dd>Sit, play or draw</dd></div>
-    <div><dt>M</dt><dd>Map</dd></div><div><dt>B</dt><dd>Emotes</dd></div><div><dt>Enter</dt><dd>Write a message</dd></div><div><dt>Hold C</dt><dd>Slide in the snow</dd></div>
+    <div><dt>Click, K</dt><dd>Kick, or throw a snowball</dd></div><div><dt>Drag</dt><dd>Look around</dd></div><div><dt>E</dt><dd>Sit, play or draw</dd></div>
+    <div><dt>1 to 8</dt><dd>Emotes in the wheel</dd></div><div><dt>Enter</dt><dd>Write a message</dd></div><div><dt>Hold C</dt><dd>Slide in the snow</dd></div>
   </dl>
   <button id="use" hidden></button>
   <div id="emotes" hidden role="group" aria-label="Emote wheel"></div>
   <div id="bar" role="toolbar" aria-label="Lobby controls">
-    <button id="mic" aria-pressed="false"><i data-i="mic"></i><span>Turn on mic</span></button>
+    <button id="mic" aria-pressed="false"><i data-i="mic"></i><span>Turn on mic</span><kbd>M</kbd></button>
     <button id="sound" aria-pressed="false"><i data-i="sound"></i><span>Mute others</span></button>
-    <button id="emote-btn" aria-expanded="false" aria-controls="emotes"><i data-i="emote"></i><span>Emotes</span></button>
-    <button id="map-btn"><i data-i="map"></i><span>Map</span></button>
+    <button id="emote-btn" aria-expanded="false" aria-controls="emotes"><i data-i="emote"></i><span>Emotes</span><kbd>Q</kbd></button>
+    <button id="map-btn"><i data-i="map"></i><span>Map</span><kbd>T</kbd></button>
     <button id="chat-btn" aria-expanded="true" aria-controls="chat"><i data-i="chat"></i><span>Chat</span><b id="unread" hidden></b></button>
   </div>
   <div id="stick" class="touch"><div></div></div>
@@ -100,21 +109,37 @@
 
 <dialog id="maker" aria-labelledby="maker-h">
   <form id="maker-form" autocomplete="off">
-    <header><h2 id="maker-h">Make an emote</h2><button type="button" class="shut" aria-label="Close"><i data-i="close"></i></button></header>
-    <div class="pair"><div><label for="m-name">Name</label><input id="m-name" maxlength="14" required></div><div><label for="m-emoji">Emoji</label><input id="m-emoji" maxlength="8" placeholder="🎉"></div></div>
-    <div id="m-saved" class="row"></div>
-    <p class="hint">Pick up to 8 moves. They play in this order.</p>
-    <div id="m-moves" class="chips"></div>
-    <ol id="m-list" aria-label="Your moves. Press one to remove it."></ol>
-    <label>Speed <input type="range" id="m-speed" min="0.5" max="3" step="0.1" value="1"></label>
+    <header><h2 id="maker-h">Make an emote</h2><select id="m-pick" aria-label="Which emote to change"></select><button type="button" id="m-random">Surprise me</button><button type="button" class="shut" aria-label="Close"><i data-i="close"></i></button></header>
+    <div id="m-main">
+      <div id="m-stage">
+        <canvas id="m-view" tabindex="0" role="img" aria-label="Your character. Drag a hand, foot, the body or the head. Arrow keys move the chosen part."></canvas>
+        <div id="m-views" role="group" aria-label="View"></div>
+        <div id="m-modes" role="group" aria-label="Tools"></div>
+        <label id="m-orbit">View <input type="range" id="m-around" min="-3.1416" max="3.1416" step="0.01"></label>
+      </div>
+      <div id="m-side">
+        <div class="pair"><div><label for="m-name">Name</label><input id="m-name" maxlength="20" required></div><div><label for="m-emoji">Emoji</label><input id="m-emoji" maxlength="8" placeholder="🎉"></div></div>
+        <div id="m-parts" class="chips" role="group" aria-label="Part to move"></div>
+        <label class="sl">Bow <input type="range" id="m-bow" min="-6.28" max="6.28" step="0.01"></label>
+        <label class="sl">Turn <input type="range" id="m-turn" min="-6.28" max="6.28" step="0.01"></label>
+        <label class="sl">Lean <input type="range" id="m-lean" min="-6.28" max="6.28" step="0.01"></label>
+        <label class="sl">Size <input type="range" id="m-size" min="-0.7" max="1.5" step="0.01"></label>
+        <select id="m-ready" aria-label="Ready-made pose"><option value="">Ready-made pose</option></select>
+        <div class="row"><button type="button" id="m-stand">Stand normally</button><button type="button" id="m-part0">Reset part</button><button type="button" id="m-undo">Undo</button></div>
+      </div>
+    </div>
+    <p class="hint">Drag a hand, foot, the body, the head or the colored arrows. Drag the background to look around, and scroll to zoom. Moving something makes a keyframe at the yellow line.</p>
+    <div id="m-line" role="slider" tabindex="0" aria-label="Timeline" aria-valuemin="0"><div id="m-keys"></div><div id="m-head"></div></div>
+    <div class="row" id="m-tools"><button type="button" id="m-play" class="main">Play</button><output id="m-time"></output><button type="button" id="m-add">Add keyframe</button><button type="button" id="m-copy">Copy</button><button type="button" id="m-paste" disabled>Paste</button><button type="button" id="m-delkey">Delete keyframe</button><button type="button" id="m-slow">Slower</button><button type="button" id="m-fast">Faster</button>
+      <label>Seconds <input type="number" id="m-length" min="0.3" max="20" step="any"></label><label><input type="checkbox" id="m-loop"> Repeat</label></div>
     <p id="m-error" role="alert"></p>
-    <div class="row"><button class="main">Save emote</button><button type="button" id="m-try">Try it</button><button type="button" id="m-delete" hidden>Delete</button></div>
+    <div class="row"><button class="main">Save emote</button><button type="button" id="m-cancel">Cancel</button><button type="button" id="m-delete" hidden>Delete emote</button></div>
   </form>
 </dialog>
 
 <dialog id="map" aria-labelledby="map-h">
   <header><h2 id="map-h">Map</h2><button class="shut" aria-label="Close"><i data-i="close"></i></button></header>
-  <svg id="map-svg" viewBox="0 0 560 300" role="img" aria-label="Map showing where everyone is"></svg>
+  <svg id="map-svg" viewBox="0 0 640 440" role="img" aria-label="Map showing where everyone is"></svg>
   <p class="hint">Pick a place to teleport there.</p>
   <div id="map-places" class="chips"></div>
 </dialog>

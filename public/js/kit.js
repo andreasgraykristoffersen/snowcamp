@@ -103,3 +103,9 @@ export function buildBoard(parent, canvas, x, z, ry) {
   m.position.y = 1.85; g.add(m);
   return { changed() { tex.needsUpdate = true; } };
 }
+export function arch(parent, x, z, text, ry, circles) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; parent.add(g);
+  solid(g, [cyl(0.16, 0.19, 3.2, 12, -1.6, 1.6, 0), cyl(0.16, 0.19, 3.2, 12, 1.6, 1.6, 0), box(4, 0.8, 0.22, 0, 3.05, 0)], mat(0x5a2c1c));
+  sign(g, text, 0, 3.05, 0.13, 0, 2.9); sign(g, text, 0, 3.05, -0.13, Math.PI, 2.9);
+  for (const s of [-1.6, 1.6]) circles?.push({ x: x + s * Math.cos(ry), z: z - s * Math.sin(ry), r: 0.2 });
+}

@@ -1,10 +1,12 @@
 // The character: a round bean with floating hands, shoes, hats and a face.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applyPose, samplePose, zero } from './pose.js';
+import { ModelBody, getModel } from './model.js';
 
 export const COLORS = [['Yellow', '#f4b634'], ['Coral', '#f27257'], ['Blue', '#5fb0e8'], ['Green', '#7fca62'], ['Purple', '#b18be8'], ['Pink', '#f28fb8'], ['Teal', '#3dc0ad'], ['Cream', '#f3ead6']];
 export const HATS = ['None', 'Cap', 'Beanie', 'Crown', 'Cat ears', 'Sprout', 'Top hat', 'Party hat', 'Headphones', 'Horns'];
-export const PLAIN = { body: '#5fb0e8', hands: null, shoes: '#1c1a20', hatc: '#f27257', hat: 0, face: null };
+export const PLAIN = { body: '#5fb0e8', hands: null, shoes: '#1c1a20', hatc: '#f27257', hat: 0, face: null, model: null };
 export const STATE = { idle: 0, walk: 1, sit: 2, slide: 3, air: 4 };
 
 export const MOVES = {
@@ -70,16 +72,18 @@ export class Avatar {
     this.group.add(this.root);
     this.paint = { body: mat(0xffffff), hands: mat(0xffffff), shoes: mat(0xffffff, { roughness: 0.3 }), hatc: mat(0xffffff) };
     const r = this.root, P = this.paint;
-    mesh(r, G.body, P.body);
+    this.bean = mesh(r, G.body, P.body);
+    this.front = new THREE.Group(); r.add(this.front); // the face
+    this.own = null; this.ownKey = '';
     this.head = new THREE.Group(); this.head.position.y = TOP; r.add(this.head);
-    this.drawn = new THREE.Group(); r.add(this.drawn);
+    this.drawn = new THREE.Group(); this.front.add(this.drawn);
     this.eyes = [-1, 1].map((s) => { const e = mesh(this.drawn, G.eye, BLACK); e.position.set(s * 0.165, 1.2, 0.385); e.rotation.y = s * 0.4; const h = mesh(e, G.shine, WHITE); h.position.set(0.015, 0.035, 0.03); return e; });
     mesh(this.drawn, G.smile, BLACK);
     this.arms = [1, -1].map((s) => { const a = new THREE.Group(); a.position.set(s * 0.27, 1.13, 0); r.add(a); mesh(a, G.hand, P.hands); return a; });
     this.legs = [1, -1].map((s) => { const l = new THREE.Group(); l.position.set(s * 0.18, 0.15, 0); r.add(l); mesh(l, G.shoe, P.shoes); return l; });
     this.hat = null;
     this.pose = { lx: 0, lz: 0.69, rx: 0, rz: 0.69, lean: 0, bow: 0, y: 0, squash: 1, legL: 0, legR: 0 };
-    this.phase = Math.random() * 6; this.emote = null; this.throwing = 0; this.blink = 2;
+    this.phase = Math.random() * 6; this.emote = null; this.free = 0; this.key = zero(); this.throwing = 0; this.blink = 2;
     this.setLook(look);
   }
 
@@ -90,8 +94,9 @@ export class Avatar {
     if (this.hat) this.head.remove(this.hat);
     this.hat = null;
     if (HAT[look.hat]) { this.hat = new THREE.Group(); HAT[look.hat](this.hat, this.paint.hatc); this.head.add(this.hat); }
+    this.setModel(look.model);
     if (old && old.face === look.face) return;
-    if (this.pic) { this.root.remove(this.pic); this.pic.material.map?.dispose(); this.pic.material.dispose(); this.pic = null; }
+    if (this.pic) { this.front.remove(this.pic); this.pic.material.map?.dispose(); this.pic.material.dispose(); this.pic = null; }
     this.drawn.visible = true;
     if (!look.face) return;
     const img = new Image();
@@ -102,13 +107,32 @@ export class Avatar {
       x.beginPath(); x.arc(80, 80, 79, 0, 7); x.clip(); x.drawImage(img, 0, 0, 160, 160);
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
       this.pic = new THREE.Mesh(G.picture, new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.8, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25 }));
-      this.root.add(this.pic);
+      this.front.add(this.pic);
       this.drawn.visible = false;
     };
     img.src = look.face;
   }
 
-  play(emote) { this.emote = { moves: emote.moves, speed: emote.speed || 1, t: 0 }; }
+  // A 3D file instead of the bean. The bean stays until the model has arrived.
+  setModel(m) {
+    const key = m ? `${m.id} ${m.tip} ${m.turn} ${m.limbs}` : '';
+    if (key === this.ownKey) return this.fitModel();
+    this.ownKey = key;
+    if (!m) { this.own?.dispose(); this.own = null; return this.fitModel(); }
+    getModel(m.id).then((data) => {
+      if (this.ownKey !== key) return;
+      this.own?.dispose(); this.own = new ModelBody(data, m); this.root.add(this.own.group); this.fitModel();
+    }).catch(() => { if (this.ownKey === key) this.ownKey = '?'; });
+  }
+  fitModel() {
+    const own = this.own, size = this.look.model?.size ?? 1;
+    for (const o of [this.bean, this.front, ...this.arms, ...this.legs]) o.visible = !own;
+    if (own) { own.group.scale.setScalar(size); own.paint(this.look.body); }
+    this.head.position.y = own ? own.tall * size - 0.4 : TOP;
+    this.lift = own ? own.tall * size - 1.62 : 0; // how much higher the name goes
+  }
+
+  play(emote) { this.emote = emote.keys ? { ...emote, t: 0 } : { moves: emote.moves, speed: emote.speed || 1, t: 0 }; }
   stop() { this.emote = null; }
   throwBall() { this.throwing = 0.32; }
 
@@ -124,7 +148,12 @@ export class Avatar {
     else if (state === STATE.slide) Object.assign(T, { bow: 1.45, lz: 2.5, rz: 2.5, legL: 1, legR: 1, y: 0.4 });
     else if (state === STATE.air) Object.assign(T, { lz: 1.7, rz: 1.7, legL: -0.4, legR: 0.4 });
 
-    if (this.emote && (state === STATE.idle || state === STATE.sit)) {
+    const calm = state === STATE.idle || state === STATE.sit;
+    let keyed = false;
+    if (this.emote?.keys) {
+      const e = this.emote;
+      if (calm) { e.t += dt; if (e.t < e.length || e.loop) { samplePose(e, e.t % e.length, this.key); keyed = true; } else this.emote = null; }
+    } else if (this.emote && calm) {
       const e = this.emote;
       e.t += dt * e.speed * 2.2;
       if (e.t >= e.moves.length) this.emote = null;
@@ -145,18 +174,23 @@ export class Avatar {
     }
     const k = 1 - Math.exp(-rate * dt), p = this.pose;
     for (const key in T) p[key] = damp(p[key], T[key], k);
+    this.arms[0].position.set(0.27, 1.13, 0); this.arms[1].position.set(-0.27, 1.13, 0); this.legs[0].position.x = 0.18; this.legs[1].position.x = -0.18;
     this.arms[0].rotation.set(p.lx, 0, p.lz); this.arms[1].rotation.set(p.rx, 0, -p.rz);
     this.arms[0].scale.setScalar(1 + 0.5 * Math.min(1, Math.abs(p.lx) / 1.5)); this.arms[1].scale.setScalar(1 + 0.5 * Math.min(1, Math.abs(p.rx) / 1.5));
     [p.legL, p.legR].forEach((v, i) => { const l = this.legs[i]; l.rotation.x = v * 0.6; l.position.z = -Math.sin(v) * 0.3; l.position.y = 0.15 + Math.max(0, Math.abs(v) - 0.15) * 0.16; });
     // Turn first, then bow, then lean
     this.root.rotation.set(p.bow, spin, p.lean, 'YXZ');
-    this.root.position.y = p.y + hop;
+    this.root.position.set(0, p.y + hop, 0);
     this.root.scale.set(1 + (1 - p.squash) * 0.5, p.squash, 1 + (1 - p.squash) * 0.5);
+    this.free = keyed ? damp(this.free, 1, 1 - Math.exp(-16 * dt)) : damp(this.free, 0, 1 - Math.exp(-14 * dt));
+    if (!keyed && this.free < 0.01) this.free = 0;
+    if (this.free) { if (!keyed) for (const i of [15, 16, 17]) this.key[i] %= Math.PI * 2; applyPose(this, this.key, this.free); }
+    this.own?.aim(this.arms, this.legs);
     this.blink -= dt;
     const shut = this.blink < 0.12;
     this.eyes.forEach((e) => (e.scale.y = shut ? 0.1 : 1));
     if (this.blink < 0) this.blink = 2 + Math.random() * 4;
   }
 
-  dispose() { for (const k in this.paint) this.paint[k].dispose(); this.pic?.material.map?.dispose(); this.pic?.material.dispose(); this.group.removeFromParent(); }
+  dispose() { this.ownKey = '-'; this.own?.dispose(); for (const k in this.paint) this.paint[k].dispose(); this.pic?.material.map?.dispose(); this.pic?.material.dispose(); this.group.removeFromParent(); }
 }

@@ -134,6 +134,8 @@ export function buildLobby(paper) {
   // stage with piano, speakers and a mirror ball
   solid(g, [box(STAGE.w, STAGE.h, STAGE.d, STAGE.x, STAGE.h / 2, STAGE.z)], mat(0xa5552d, { roughness: 0.45 }));
   solid(g, [box(0.05, 0.07, STAGE.d, STAGE.x - STAGE.w / 2 - 0.02, 0.09, STAGE.z)], new THREE.MeshBasicMaterial({ color: 0xffdf9a, toneMapped: false }), false);
+  solid(g, [cyl(0.2, 0.24, 0.3, 20, 11.2, STAGE.h + 0.15, 0.9)], mat(0x26242e)); const siren = solid(g, [at(new THREE.SphereGeometry(0.17, 18, 10, 0, 6.3, 0, 1.57), 11.2, STAGE.h + 0.3, 0.9)], new THREE.MeshBasicMaterial({ color: 0xff5a3c, toneMapped: false }), false); const halo = glow(g, 11.2, STAGE.h + 0.42, 0.9, 1.5, 0xff5a3c);
+  tick.push((dt, t) => { const v = 0.55 + 0.45 * Math.sin(t * 3); siren.material.color.setRGB(1, 0.2 + v * 0.3, 0.12); halo.material.opacity = v * 0.8; });
   const dark = mat(0x1b1a22, { roughness: 0.6 });
   for (const z of [-7.6, 0.7]) {
     solid(g, [soft(0.9, 1.7, 0.9, 15.3, STAGE.h + 0.85, z)], dark);
@@ -155,6 +157,7 @@ export function buildLobby(paper) {
   solid(g, [box(0.2, 3.1, 0.5, -1.55, 1.55, Z1), box(0.2, 3.1, 0.5, 1.55, 1.55, Z1), box(3.3, 0.2, 0.5, 0, 3.08, Z1), box(0.5, 3.1, 0.2, -X, 1.55, 6.5), box(0.5, 3.1, 0.2, -X, 1.55, 9.5), box(0.5, 0.2, 3.2, -X, 3.08, 8)], mat(0xe2a63a, BRASS));
   solid(g, [box(3, 3, 0.02, 0, 1.5, Z1 + 0.28)], new THREE.MeshBasicMaterial({ color: 0xf6b46a }), false);
   solid(g, [box(0.02, 3, 2.9, -X + 0.01, 1.5, 8)], new THREE.MeshBasicMaterial({ color: 0x9fc4f0 }), false);
+  solid(g, [box(0.5, 3.1, 0.2, X, 1.55, 6.5), box(0.5, 3.1, 0.2, X, 1.55, 9.5), box(0.5, 0.2, 3.2, X, 3.08, 8)], mat(0xe2a63a, BRASS)); solid(g, [box(0.02, 3, 2.9, X - 0.01, 1.5, 8)], new THREE.MeshBasicMaterial({ color: 0xb18be8 }), false); sign(g, 'Quiet rooms', X - 0.03, 3.6, 8, -Math.PI / 2);
   sign(g, 'Garden', 0, 3.6, Z1 - 0.03, Math.PI); sign(g, 'Snow village', -X + 0.03, 3.6, 8, Math.PI / 2);
 
   return {
@@ -165,7 +168,7 @@ export function buildLobby(paper) {
     },
     blocked: (x, y, z) => Math.abs(x) > X - 0.2 || z < Z0 + 0.25 || z > Z1 - 0.2 || y > H - 0.15,
     uses: [{ x: PIT.x, z: PIT.z, r: 2.3, label: 'Play four in a row', open: 'game' }, { x: -8, z: 13.4, r: 3, label: 'Draw on the board', open: 'draw' }, { x: P.x - 0.6, z: P.z, r: 1.7, label: 'Play the piano', open: 'piano' }],
-    portals: [{ x: 0, z: 13.6, r: 1, to: 'Garden' }, { x: -15.6, z: 8, r: 1, to: 'Snow village' }],
+    portals: [{ x: 0, z: 13.6, r: 1, to: 'Garden' }, { x: -15.6, z: 8, r: 1, to: 'Snow village' }, { x: 15.6, z: 8, r: 1, to: 'Quiet rooms' }],
     places: [{ name: 'Lobby', x: 1.5, z: 5.6, rot: Math.PI }, { name: 'Stage', x: 9.4, z: -3.5, rot: Math.PI / 2 }],
     update: (dt, t, cam) => { dome.position.set(0, 0, 0); tick.forEach((f) => f(dt, t, cam)); },
   };

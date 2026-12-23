@@ -1,10 +1,14 @@
 // Outside at sunset: garden, football pitch and beach.
 import * as THREE from 'three';
-import { random, smooth, mat, at, box, soft, cyl, ball, solid, canvasTexture, sign, bump, sunset, sun, plant } from './kit.js';
+import { random, smooth, mat, at, box, soft, cyl, ball, solid, canvasTexture, sign, glow, bump, sunset, sun, plant, arch } from './kit.js';
 
 const rnd = random(23), W = 40, E = 37, D = 26, SEA = -0.55;
 export const PITCH = { x: -25, z: 0, w: 15, l: 25, goal: 5, high: 2.3 };
-const groundY = (x) => -Math.max(0, x - 17) * 0.055;
+const sandY = (x) => -Math.max(0, x - 17) * 0.055;
+const PIER = { z: 20, x0: 22, x1: 56, w: 3.4, y: 0.1 };
+const HUTS = [[19.5, 0xf27257], [24.7, 0xf4b634], [29.9, 0x5fb0e8]].map(([x, color]) => ({ x, z: -22.6, w: 4, d: 3.4, color, y: sandY(x) + 0.22 }));
+const inHut = (x, z) => HUTS.find((h) => Math.abs(x - h.x) < h.w / 2 && Math.abs(z - h.z) < h.d / 2);
+const groundY = (x, z) => (x > PIER.x0 && x < PIER.x1 && Math.abs(z - PIER.z) < PIER.w / 2 ? PIER.y : inHut(x, z)?.y ?? sandY(x));
 
 export function buildPark() {
   const g = new THREE.Group(), circles = [], boxes = [], seats = [], tick = [];
@@ -14,7 +18,7 @@ export function buildPark() {
 
   // ground: grass, then sand sloping into the sea
   const geo = new THREE.PlaneGeometry(190, 130, 190, 1).rotateX(-Math.PI / 2), pos = geo.attributes.position, colors = [], a = new THREE.Color(0x6da34a), b = new THREE.Color(0xf0cf95), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i); pos.setY(i, groundY(x)); c.copy(a).lerp(b, smooth(14, 17, x)); colors.push(c.r, c.g, c.b); }
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i); pos.setY(i, sandY(x)); c.copy(a).lerp(b, smooth(14, 17, x)); colors.push(c.r, c.g, c.b); }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, mat(0xffffff, { vertexColors: true, roughness: 1 })); ground.receiveShadow = true; g.add(ground);
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(230, 330, 60, 60).rotateX(-Math.PI / 2), mat(0x1f93b0, { transparent: true, opacity: 0.9, roughness: 0.35, emissive: 0x0c5f7c, emissiveIntensity: 0.55, flatShading: true }));
@@ -76,7 +80,7 @@ export function buildPark() {
 
   // beach
   const trunksB = [], fronds = [];
-  for (const [x, z, l] of [[19, -17, 0.5], [21, -9, -0.4], [20, 9, 0.4], [22, 18, -0.5], [18.5, 1.5, 0.3]]) {
+  for (const [x, z, l] of [[19, -17, 0.5], [21, -9, -0.4], [20, 9, 0.4], [20.5, 15.5, -0.5], [18.5, 1.5, 0.3]]) {
     const y = groundY(x); for (let i = 0; i < 7; i++) trunksB.push(cyl(0.15, 0.2, 0.75, 8, x + l * (i / 6) ** 2 * 1.6, y + 0.35 + i * 0.68, z, 0, 0, (-l * i) / 14));
     for (let i = 0; i < 9; i++) fronds.push(new THREE.SphereGeometry(1, 7, 6).scale(0.28, 0.05, 1.25).translate(0, 0, 1.15).rotateX(0.42).rotateY((i / 9) * 6.283).translate(x + l * 1.6, y + 4.95, z));
     circles.push({ x, z, r: 0.25 });
@@ -88,6 +92,30 @@ export function buildPark() {
     for (const s of [-1, 1]) { solid(g, [soft(1.9, 0.14, 0.75, x + 0.4, y + 0.32, z + s * 1.1), soft(0.75, 0.12, 0.75, x - 0.75, y + 0.55, z + s * 1.1, 0, 0, -0.75), box(1.6, 0.25, 0.6, x + 0.4, y + 0.13, z + s * 1.1)], mat(s > 0 ? col : 0xf6eee0)); seats.push({ x: x + 0.1, z: z + s * 1.1, r: Math.PI / 2, y: y + 0.32 }); }
   }
 
+  // pier
+  const planks = [], legs = [], rails = [], pl = PIER.x1 - PIER.x0;
+  for (let i = 0; i < pl / 0.5; i++) planks.push(box(0.46, 0.12, PIER.w, PIER.x0 + 0.25 + i * 0.5, PIER.y - 0.06, PIER.z));
+  for (let x = PIER.x0 + 5; x <= PIER.x1; x += 4.8) for (const s of [-1, 1]) { legs.push(cyl(0.12, 0.12, 4, 8, x, PIER.y - 2.1, PIER.z + s * 1.55)); rails.push(cyl(0.05, 0.05, 1, 6, x, PIER.y + 0.5, PIER.z + s * 1.6)); }
+  for (const s of [-1, 1]) rails.push(box(pl - 5, 0.07, 0.07, PIER.x0 + 2.5 + pl / 2, PIER.y + 1, PIER.z + s * 1.6), box(pl - 5, 0.05, 0.05, PIER.x0 + 2.5 + pl / 2, PIER.y + 0.55, PIER.z + s * 1.6));
+  rails.push(box(0.07, 0.07, PIER.w, PIER.x1, PIER.y + 1, PIER.z));
+  solid(g, planks, mat(0xb07a4a)); solid(g, legs, mat(0x6b412b)); solid(g, rails, mat(0xf3ead6));
+  for (const x of [32, 41, 50]) { solid(g, [cyl(0.05, 0.07, 2.6, 8, x, 1.4, PIER.z - 1.5)], mat(0x24333a)); solid(g, [ball(0.18, x, 2.8, PIER.z - 1.5)], new THREE.MeshBasicMaterial({ color: 0xfff0c4, toneMapped: false }), false); glow(g, x, 2.8, PIER.z - 1.5, 1.7); }
+  for (const x of [37, 46, 54]) { solid(g, [soft(2, 0.12, 0.5, x, 0.55, PIER.z + 1.2), box(0.1, 0.45, 0.4, x - 0.8, 0.32, PIER.z + 1.2), box(0.1, 0.45, 0.4, x + 0.8, 0.32, PIER.z + 1.2)], mat(0x9a5630)); for (const o of [-0.5, 0.5]) seats.push({ x: x + o, z: PIER.z + 1.15, r: Math.PI, y: 0.46 }); }
+  const boat = new THREE.Group(); boat.position.set(45, SEA, 8); boat.rotation.y = 1.9; g.add(boat);
+  solid(boat, [at(new THREE.SphereGeometry(1, 20, 10, 0, 6.3, 1.57, 1.57).scale(2.6, 0.9, 1), 0, 0.45, 0)], mat(0xf27257, { side: THREE.DoubleSide })); solid(boat, [cyl(0.05, 0.05, 4, 8, 0, 2.4, 0), box(4.6, 0.1, 1.5, 0, 0.42, 0)], mat(0x9a5630));
+  const sail = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([[0.1, 0.9], [2.1, 0.9], [0.1, 4.2]].map((p) => new THREE.Vector2(...p)))), mat(0xf7ecd2, { side: THREE.DoubleSide })); boat.add(sail);
+  tick.push((dt, t) => { boat.position.y = SEA + Math.sin(t) * 0.07; boat.rotation.z = Math.sin(t * 0.8) * 0.05; });
+
+  // beach huts, open at the front
+  for (const h of HUTS) {
+    const q = new THREE.Group(); q.position.set(h.x, h.y, h.z); g.add(q); const m = mat(h.color), white = mat(0xf7f0e2);
+    solid(q, [box(h.w, 2.5, 0.12, 0, 1.25, -h.d / 2), box(0.12, 2.5, h.d, -h.w / 2, 1.25, 0), box(0.12, 2.5, h.d, h.w / 2, 1.25, 0), at(new THREE.ExtrudeGeometry(new THREE.Shape([[-h.w / 2, 0], [h.w / 2, 0], [0, 1.1]].map((p) => new THREE.Vector2(...p))), { depth: 0.12, bevelEnabled: false }), 0, 2.5, h.d / 2 - 0.12)], m);
+    solid(q, [box(h.w + 0.3, 0.2, h.d + 0.6, 0, -0.1, 0.15), box(0.14, 2.5, 0.16, -h.w / 2, 1.25, h.d / 2), box(0.14, 2.5, 0.16, h.w / 2, 1.25, h.d / 2), box(h.w, 0.14, 0.16, 0, 2.5, h.d / 2), ...[-1, 1].map((s) => box(2.55, 0.12, h.d + 0.6, s * 1.05, 3.12, 0, 0, 0, -s * 0.503)), ...[-1.3, -0.45, 0.45, 1.3].map((x) => box(0.12, 2.5, 0.02, x, 1.25, -h.d / 2 + 0.08))], white);
+    solid(q, [soft(3, 0.18, 0.8, 0, 0.5, -1.15), box(2.8, 0.42, 0.6, 0, 0.21, -1.2)], mat(0xf3ead6)); for (const o of [-0.7, 0.7]) seats.push({ x: h.x + o, z: h.z - 1.05, r: 0, y: h.y + 0.42 });
+    boxes.push([h.x, h.z - h.d / 2, h.w, 0.15], [h.x - h.w / 2, h.z, 0.15, h.d], [h.x + h.w / 2, h.z, 0.15, h.d], [h.x, h.z - 1.25, 2.8, 0.4]);
+  }
+  arch(g, -11, 21.5, 'Play park', Math.PI, circles);
+
   // the building you came out of, and the way to the snow
   solid(g, [box(16, 6.4, 3, -9.5, 3.2, -D - 2), box(16, 6.4, 3, 9.5, 3.2, -D - 2), box(3, 3.4, 3, 0, 4.7, -D - 2)], mat(0x13614e)); solid(g, [box(36, 0.35, 4.2, 0, 6.5, -D - 2)], mat(0x4a211a));
   solid(g, [box(3, 3, 0.05, 0, 1.5, -D - 1.6), ...[-14, -9, -4.5, 4.5, 9, 14].map((x) => box(2.6, 2.2, 0.05, x, 3, -D - 0.48))], new THREE.MeshBasicMaterial({ color: 0xffd48a, toneMapped: false }), false);
@@ -98,10 +126,10 @@ export function buildPark() {
 
   return {
     group: g, fog: new THREE.Fog(0xe89a72, 70, 230), groundY, seats, score, ice: () => false, uses: [],
-    collide(p, r) { bump(p, r, circles, boxes); p.x = Math.max(-W + r, Math.min(E - r, p.x)); p.z = Math.max(-D + r - 0.3, Math.min(D - r, p.z)); },
+    collide(p, r) { bump(p, r, circles, boxes); const pier = p.x > 29 && Math.abs(p.z - PIER.z) < PIER.w / 2 && p.y > -0.2; if (pier) p.z = Math.max(PIER.z - 1.2, Math.min(PIER.z + 1.2, p.z)); p.x = Math.max(-W + r, Math.min(pier ? PIER.x1 - 0.5 : E - r, p.x)); p.z = Math.max(-D + r - 0.3, Math.min(D - r, p.z)); },
     blocked: (x, y, z) => z < -D + 0.1 && y < 6.6,
-    portals: [{ x: 0, z: -D + 0.4, r: 1, to: 'Lobby door' }, { x: 0, z: D - 2.2, r: 1, to: 'Snow village' }],
-    places: [{ name: 'Garden', x: 0, z: -19, rot: 0 }, { name: 'Football', x: PITCH.x, z: 7, rot: Math.PI }, { name: 'Beach', x: 17, z: -4.5, rot: Math.PI / 2 }],
+    portals: [{ x: 0, z: -D + 0.4, r: 1, to: 'Lobby door' }, { x: 0, z: D - 2.2, r: 1, to: 'Snow village' }, { x: -11, z: 21.6, r: 1, to: 'Maze' }],
+    places: [{ name: 'Garden', x: 0, z: -19, rot: 0 }, { name: 'Football', x: PITCH.x, z: 7, rot: Math.PI }, { name: 'Beach', x: 17, z: -4.5, rot: Math.PI / 2 }, { name: 'Beach huts', x: 24.7, z: -16, rot: Math.PI }, { name: 'Pier', x: 27.5, z: 20, rot: Math.PI / 2 }],
     update: (dt, t, cam) => tick.forEach((f) => f(dt, t, cam)),
   };
 }

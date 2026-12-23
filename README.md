@@ -2,7 +2,9 @@
 
 A 3D hangout in the browser. Friends who use the same lobby name meet in the same place.
 
-There is a lobby with a sofa pit, a stage with a piano, a garden, a football pitch, a beach, a snow village and an ice rink. You can chat, talk with your mic, draw, play four in a row, kick a ball and throw snowballs.
+There is a lobby with a sofa pit, a stage with a piano, a garden, a football pitch, a beach, a pier, beach huts, a snow village with cabins, an ice rink, a maze, an obstacle course and quiet rooms. You can chat, talk with your mic, draw, play four in a row, kick a ball and throw snowballs.
+
+Make as many emotes as you like in the emote editor, or press Random for a new one. Your character can also be your own 3D file (GLB, GLTF, OBJ, FBX, STL or PLY).
 
 ## Run it
 
@@ -20,12 +22,13 @@ Open http://localhost:3000. `npm test` checks the server.
 
 - `server.js` passes messages between people and keeps the games, score and drawing.
 - `public/js/main.js` is the game itself: moving, chat, buttons.
-- `public/js/lobby.js`, `park.js` and `snow.js` build the places. `avatar.js` builds the characters.
+- `public/js/lobby.js`, `park.js`, `snow.js`, `play.js` and `quiet.js` build the places. `pose.js` and `maker.js` are the emotes, and `model.js` opens 3D files. `avatar.js` builds the characters.
 
 ## Good to know
 
 - The mic only works on https links and on localhost.
 - Voice goes straight between browsers. Some school and mobile networks block that; text chat still works there.
+- 3D files are shrunk to at most 60,000 triangles. The server keeps them in memory only, and your browser sends yours again when needed.
 - Nothing is stored on a server disk. An empty lobby loses its drawing, game and score after 10 minutes.
 - Lobby names are not passwords. Anyone who knows or guesses the name can come in.
 - A lobby holds 16 people.

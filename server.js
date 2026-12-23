@@ -1,7 +1,7 @@
 // The Lounge server: serves the page and passes messages between people in the same lobby.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -24,10 +24,43 @@ const TYPES = {
   '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
 };
 
+// ---------- 3D characters ----------
+// Kept in memory only. When there are too many, the oldest go first.
+const models = new Map(), MODEL_MAX = 4.1e6, MODELS_MAX = 100e6;
+let modelBytes = 0, modelTokens = 20;
+setInterval(() => (modelTokens = Math.min(20, modelTokens + 1)), 3000).unref();
+function takeModel(req, res) {
+  const no = (code) => { res.writeHead(code, { 'Content-Type': 'text/plain', Connection: 'close' }); res.end('Not accepted'); req.destroySoon?.(); };
+  const from = req.headers.origin;
+  if (from && URL.canParse(from) && new URL(from).host !== req.headers.host) return no(403);
+  if (Number(req.headers['content-length']) > MODEL_MAX) return no(413);
+  if (modelTokens < 1) return no(429);
+  modelTokens--;
+  const parts = []; let size = 0;
+  req.on('error', () => {});
+  req.on('data', (d) => { size += d.length; if (size > MODEL_MAX) { parts.length = 0; req.destroy(); } else parts.push(d); });
+  req.on('end', () => {
+    const body = Buffer.concat(parts);
+    if (body.length < 16 || body.toString('latin1', 0, 4) !== 'LNG1') return no(400);
+    const id = createHash('sha256').update(body).digest('hex').slice(0, 32);
+    if (models.has(id)) modelBytes -= models.get(id).length;
+    models.delete(id); models.set(id, body); modelBytes += body.length;
+    for (const [old, b] of models) { if (modelBytes <= MODELS_MAX) break; models.delete(old); modelBytes -= b.length; }
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ id }));
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     let url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (url === '/health') return res.end('ok');
+    if (url === '/model' && req.method === 'POST') return takeModel(req, res);
+    if (url.startsWith('/model/')) {
+      const body = models.get(url.slice(7));
+      if (!body) throw new Error('no such model');
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Cache-Control': 'public, max-age=86400, immutable', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : body);
+    }
     if (url === '/') url = '/index.html';
     const [prefix, dir] = MOUNTS.find(([p]) => url.startsWith(p));
     const file = path.join(dir, url.slice(prefix.length));
@@ -56,6 +89,7 @@ const text = (v, max) => [...String(v ?? '').replace(/[\p{Cc}\u202a-\u202e\u2066
 const int = (v, n) => (Number.isInteger(v) && v >= 0 && v < n ? v : 0);
 const nums = (a, len, lim) => Array.isArray(a) && a.length === len && a.every((n) => Number.isFinite(n) && Math.abs(n) <= lim);
 const roomKey = (v) => text(v, 32).toLowerCase() || 'lobby';
+const cleanModel = (m) => (/^[0-9a-f]{32}$/.test(m?.id) ? { id: m.id, size: Math.min(1.5, Math.max(0.4, Number(m.size) || 1)), turn: int(m.turn, 4), tip: int(m.tip, 4), limbs: !!m.limbs } : null);
 const cleanLook = (l) => ({
   body: HEX.test(l?.body) ? l.body : '#5fb0e8',
   hands: HEX.test(l?.hands) ? l.hands : null,
@@ -63,6 +97,7 @@ const cleanLook = (l) => ({
   hatc: HEX.test(l?.hatc) ? l.hatc : '#f27257',
   hat: int(l?.hat, HATS),
   face: typeof l?.face === 'string' && l.face.length < 40000 && FACE.test(l.face) ? l.face : null,
+  model: cleanModel(l?.model),
 });
 
 // ---------- four in a row ----------
@@ -111,12 +146,13 @@ function tell(room, msg, except) {
   const raw = JSON.stringify(msg);
   for (const p of room.people.values()) if (p.id !== except && p.ws.readyState === 1) p.ws.send(raw);
 }
-const publicInfo = (p) => ({ id: p.id, name: p.name, look: p.look, p: p.p, r: p.r, a: p.a, mic: p.mic });
+const publicInfo = (p) => ({ id: p.id, name: p.name, look: p.look, p: p.p, r: p.r, a: p.a, mic: p.mic, loop: p.loop });
 
 const handlers = {
   move(me, room, m) {
     if (!nums(m.p, 3, FAR) || !Number.isFinite(m.r)) return;
     me.p = m.p; me.r = m.r; me.a = int(m.a, 5);
+    if (me.a && me.a !== 2) me.loop = null; // walking ends a repeating emote
     tell(room, { t: 'move', id: me.id, p: me.p, r: me.r, a: me.a }, me.id);
   },
   chat(me, room, m) {
@@ -128,6 +164,12 @@ const handlers = {
     tell(room, { t: 'look', id: me.id, look: me.look }, me.id);
   },
   emote(me, room, m) {
+    if (Array.isArray(m.keys)) { // made in the emote editor: each keyframe is a time and 19 numbers
+      if (!(m.length >= 0.2 && m.length <= 20) || !m.keys.length || m.keys.length > 61 || !m.keys.every((k, i) => nums(k, 20, 40) && k[0] >= (i ? m.keys[i - 1][0] : 0) && k[0] <= m.length)) return;
+      const out = { t: 'emote', id: me.id, emoji: text(m.emoji, 4), length: m.length, loop: !!m.loop, keys: m.keys };
+      me.loop = out.loop ? out : null;
+      return tell(room, out, me.id);
+    }
     const moves = Array.isArray(m.moves) ? m.moves.slice(0, 8).filter((x) => MOVES.has(x)) : [];
     if (!moves.length) return;
     const speed = Math.min(3, Math.max(0.5, Number(m.speed) || 1));
@@ -146,6 +188,9 @@ const handlers = {
     room.goalAt = Date.now(); room.foot = null;
     room.score[m.side ? 1 : 0]++;
     tell(room, { t: 'goal', name: me.name, side: m.side ? 1 : 0, score: room.score });
+  },
+  finish(me, room, m) {
+    if ((m.course === 'maze' || m.course === 'course') && m.time > 1 && m.time < 7200) tell(room, { t: 'finish', name: me.name, course: m.course, time: Math.round(m.time * 10) / 10 });
   },
   note(me, room, m) {
     if (Number.isInteger(m.n) && m.n >= 0 && m.n < NOTES) tell(room, { t: 'note', id: me.id, n: m.n }, me.id);
@@ -199,7 +244,7 @@ wss.on('connection', (ws) => {
       const key = roomKey(m.room);
       if ((rooms.get(key)?.people.size ?? 0) >= MAX_PEOPLE) { send(ws, { t: 'full', max: MAX_PEOPLE }); return ws.close(); }
       room = getRoom(key);
-      me = { ws, id: randomBytes(5).toString('hex'), name: text(m.name, 20) || 'Guest', look: cleanLook(m.look), p: [1.5, 0, 5.6], r: Math.PI, a: 0, mic: false };
+      me = { ws, id: randomBytes(5).toString('hex'), name: text(m.name, 20) || 'Guest', look: cleanLook(m.look), p: [1.5, 0, 5.6], r: Math.PI, a: 0, mic: false, loop: null };
       send(ws, { t: 'welcome', id: me.id, room: key, people: [...room.people.values()].map(publicInfo), game: room.game, strokes: room.strokes, score: room.score, foot: room.foot && { o: room.foot.o, v: room.foot.v, age: (Date.now() - room.foot.at) / 1000 } });
       room.people.set(me.id, me);
       tell(room, { t: 'join', who: publicInfo(me) }, me.id);
