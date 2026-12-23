@@ -1,0 +1,19 @@
+{
+  "name": "snowcamp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A 3D snow camp where friends hang out, talk and throw snowballs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@fontsource-variable/national-park": "^5.3.1",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  }
+}

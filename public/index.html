@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Snowcamp</title>
+<meta name="description" content="Meet friends at a 3D snow camp. Talk, throw snowballs, draw and play.">
+<meta name="theme-color" content="#1d2747">
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/addons/"}}</script>
+<script type="module" src="/js/main.js"></script>
+</head>
+<body class="outside">
+<canvas id="view" aria-label="3D snow camp"></canvas>
+<div id="tags" aria-hidden="true"></div>
+<div id="aim" hidden></div>
+
+<form id="gate" autocomplete="off">
+  <h1>Snowcamp</h1>
+  <div class="tabs" role="tablist" aria-label="Before you go in">
+    <button type="button" role="tab" id="tab-join" aria-controls="pane-join" aria-selected="true">Join</button>
+    <button type="button" role="tab" id="tab-look" aria-controls="pane-look" aria-selected="false" tabindex="-1">Your camper</button>
+  </div>
+  <div id="pane-join" role="tabpanel" aria-labelledby="tab-join">
+    <label for="name">Your name</label>
+    <input id="name" maxlength="20" required>
+    <label for="room">Camp name</label>
+    <input id="room" maxlength="32" required>
+    <p class="hint">Friends who type the same camp name end up in the same place.</p>
+    <div id="saved" hidden><h2>Saved camps</h2><ul></ul></div>
+  </div>
+  <div id="pane-look" role="tabpanel" aria-labelledby="tab-look" hidden>
+    <h2 id="l-color">Snowsuit</h2><div id="colors" class="swatches" role="group" aria-labelledby="l-color"></div>
+    <h2 id="l-hat">Hat</h2><div id="hats" class="chips" role="group" aria-labelledby="l-hat"></div>
+    <h2>Face</h2>
+    <div class="row"><button type="button" id="face-pick">Use a picture</button><button type="button" id="face-drop" hidden>Remove picture</button></div>
+    <input type="file" id="face-file" accept="image/*" hidden>
+    <div id="face-edit" hidden>
+      <canvas id="face-canvas" width="160" height="160" tabindex="0" role="img" aria-label="Your picture. Drag it or use the arrow keys to move it."></canvas>
+      <label>Zoom <input type="range" id="face-zoom" min="1" max="4" step="0.02" value="1"></label>
+    </div>
+    <p class="hint">Everyone in the camp can see the picture.</p>
+  </div>
+  <p id="gate-error" role="alert"></p>
+  <button id="enter" class="main">Go to camp</button>
+</form>
+
+<div id="hud" hidden>
+  <div id="top">
+    <button id="help-btn" class="mouse" aria-expanded="false" aria-controls="help">Controls</button>
+    <button id="lock-btn" class="mouse" aria-pressed="false">Mouse look</button>
+    <button id="full-btn">Full screen</button>
+  </div>
+  <dl id="help" hidden>
+    <div><dt>W A S D</dt><dd>Walk</dd></div><div><dt>Shift</dt><dd>Run</dd></div><div><dt>Space</dt><dd>Jump</dd></div>
+    <div><dt>Hold C</dt><dd>Belly slide</dd></div><div><dt>Click</dt><dd>Throw a snowball</dd></div><div><dt>Drag</dt><dd>Look around</dd></div>
+    <div><dt>E</dt><dd>Sit, play or draw</dd></div><div><dt>Enter</dt><dd>Write a message</dd></div><div><dt>1 to 9</dt><dd>Emotes</dd></div>
+  </dl>
+  <button id="use" hidden></button>
+  <div id="emotes" hidden role="group" aria-label="Emotes"></div>
+  <div id="bar" role="toolbar" aria-label="Camp controls">
+    <button id="mic" aria-pressed="false"><i data-i="mic"></i><span>Mic is off</span></button>
+    <button id="sound" aria-pressed="true"><i data-i="sound"></i><span>Sound is on</span></button>
+    <button id="emote-btn" aria-expanded="false" aria-controls="emotes"><i data-i="emote"></i><span>Emotes</span></button>
+    <button id="chat-btn" aria-expanded="true" aria-controls="chat"><i data-i="chat"></i><span>Chat</span><b id="unread" hidden></b></button>
+  </div>
+  <div id="stick" class="touch"><div></div></div>
+  <div id="pads" class="touch"><button id="p-slide">Slide</button><button id="p-throw">Throw</button><button id="p-jump">Jump</button></div>
+</div>
+
+<aside id="chat" aria-label="Chat" hidden>
+  <header><h2 id="camp-name"></h2><button id="save">Save</button><button id="copy">Copy link</button><button id="chat-close" aria-label="Close chat"><i data-i="close"></i></button></header>
+  <ul id="people" aria-label="People here"></ul>
+  <div id="log" role="log" aria-label="Messages" tabindex="0"></div>
+  <form id="say" autocomplete="off"><input id="msg" maxlength="300" placeholder="Message everyone" aria-label="Message everyone" enterkeyhint="send"><button class="main">Send</button></form>
+</aside>
+
+<div id="toast" role="status"></div>
+
+<dialog id="game" aria-labelledby="game-h">
+  <header><h2 id="game-h">Four in a row</h2><button class="shut" aria-label="Close"><i data-i="close"></i></button></header>
+  <p id="game-status" role="status"></p>
+  <div id="grid"></div>
+  <button id="game-new">New game</button>
+</dialog>
+
+<dialog id="draw" aria-labelledby="draw-h">
+  <header><h2 id="draw-h">Drawing board</h2><button class="shut" aria-label="Close"><i data-i="close"></i></button></header>
+  <div id="paper"></div>
+  <div class="tools"><div id="inks" class="swatches" role="group" aria-label="Ink"></div><label>Size <input type="range" id="ink-size" min="3" max="50" value="8"></label><button id="wipe">Clear for everyone</button></div>
+</dialog>
+
+<dialog id="maker" aria-labelledby="maker-h">
+  <form id="maker-form" autocomplete="off">
+    <header><h2 id="maker-h">Make an emote</h2><button type="button" class="shut" aria-label="Close"><i data-i="close"></i></button></header>
+    <div class="pair"><div><label for="m-name">Name</label><input id="m-name" maxlength="14" required></div><div><label for="m-emoji">Emoji</label><input id="m-emoji" maxlength="8" placeholder="🎉"></div></div>
+    <p class="hint">Pick up to 8 moves. They play in this order.</p>
+    <div id="m-moves" class="chips"></div>
+    <ol id="m-list" aria-label="Your moves. Press one to remove it."></ol>
+    <label>Speed <input type="range" id="m-speed" min="0.5" max="3" step="0.1" value="1"></label>
+    <p id="m-error" role="alert"></p>
+    <div class="row"><button class="main">Save emote</button><button type="button" id="m-try">Try it</button><button type="button" id="m-delete" hidden>Delete</button></div>
+  </form>
+</dialog>
+</body>
+</html>
