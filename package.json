@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A 3D snow camp where friends hang out, talk and throw snowballs",
+  "description": "A 3D lobby where friends hang out, talk and play",
   "scripts": {
     "start": "node server.js",
     "test": "node test.js"
@@ -12,7 +12,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@fontsource-variable/national-park": "^5.3.1",
+    "@fontsource-variable/gabarito": "^5.3.1",
     "three": "^0.188.0",
     "ws": "^8.23.4"
   }

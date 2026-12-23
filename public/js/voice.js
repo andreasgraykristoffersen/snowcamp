@@ -81,7 +81,7 @@ export class Voice {
   place(id, distance, side) { // louder up close, and from the right direction
     const c = this.in.get(id);
     if (!c?.gain) return;
-    const near = Math.max(0.06, Math.min(1, 1 - (distance - 4) / 24));
+    const near = distance > 90 ? 0 : Math.max(0.06, Math.min(1, 1 - (distance - 4) / 24));
     c.gain.gain.setTargetAtTime(this.muted.has(id) ? 0 : near * near * this.volume, this.ctx.currentTime, 0.08);
     c.pan.pan.setTargetAtTime(side * 0.6, this.ctx.currentTime, 0.08);
   }

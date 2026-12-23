@@ -1,19 +1,21 @@
 import * as THREE from 'three';
-import { buildWorld, groundY, slope, onIce, collide, inCabin, SEATS, TABLE, BOARD } from './world.js';
-import { Avatar, COLORS, HATS, MOVES, STATE } from './avatar.js';
+import { buildWorld, groundY, slope, onIce, collide, blocked, zoneAt, places } from './world.js';
+import { Avatar, COLORS, HATS, MOVES, PLAIN, STATE } from './avatar.js';
+import { colorWheel, setupMap, drawDots, setupPiano, playNote, Football } from './extras.js';
 import { Voice, Sfx } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const css = (hex) => '#' + hex.toString(16).padStart(6, '0');
 const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem('snowcamp.' + k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('snowcamp.' + k, JSON.stringify(v)); } catch { /* private window */ } },
+  get(k, d) { try { return JSON.parse(localStorage.getItem('lounge.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('lounge.' + k, JSON.stringify(v)); } catch { /* private window */ } },
 };
 const ICONS = {
   mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/>',
   sound: '<path d="M4 9v6h4l5 4V5L8 9zM16.500 8.500a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/>',
   emote: '<circle cx="12" cy="12" r="9"/><path d="M8 14a4.500 4.500 0 0 0 8 0M9 9v.5M15 9v.5"/>',
+  map: '<path d="M9 4 3 6.500v13L9 17l6 3 6-2.500v-13L15 7zM9 4v13M15 7v13"/>',
+  star: '<path d="m12 3 2.800 5.900 6.200.800-4.500 4.400 1.100 6.400L12 17.400l-5.600 3.100 1.100-6.400L3 9.700l6.200-.8z"/>',
   chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 document.querySelectorAll('i[data-i]').forEach((i) => (i.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[i.dataset.i]}</svg>`));
@@ -24,21 +26,23 @@ function toast(text) { $('toast').textContent = text; $('toast').classList.add('
 // ---------- scene ----------
 const view = $('view');
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: 'high-performance' });
-renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-let ratio = Math.min(devicePixelRatio, 2);
+let gfx = store.get('gfx', 'Auto');
+const startRatio = () => (gfx === 'Low' ? 0.7 : Math.min(devicePixelRatio, gfx === 'High' ? 2.5 : 2));
+let ratio = startRatio();
+renderer.shadowMap.enabled = gfx !== 'Low';
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
 const paper = el('canvas', { width: 1200, height: 720 });
+await Promise.race([document.fonts.load('700 62px Gabarito'), new Promise((r) => setTimeout(r, 1500))]); // signs are drawn with it
 const world = buildWorld(scene, paper);
 function resize() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
 // ---------- me and the others ----------
-const look = { color: Math.floor(Math.random() * COLORS.length), hat: 1, face: null, ...store.get('look', {}) };
-if (!COLORS[look.color]) look.color = 0;
-const SPAWN = { x: 2.2, z: 8 };
-const me = { id: null, name: '', look, avatar: new Avatar({ ...look }), pos: new THREE.Vector3(SPAWN.x, groundY(SPAWN.x, SPAWN.z), SPAWN.z), vel: new THREE.Vector3(), rot: 0.15, state: STATE.idle, seat: null, grounded: true, cool: 0 };
+const look = { ...PLAIN, body: COLORS[Math.floor(Math.random() * COLORS.length)][1], ...store.get('look', {}) };
+const SPAWN = { x: 1.5, z: 5.6 };
+const me = { id: null, name: '', look, avatar: new Avatar({ ...look }), pos: new THREE.Vector3(SPAWN.x, groundY(SPAWN.x, SPAWN.z), SPAWN.z), vel: new THREE.Vector3(), rot: 0, state: STATE.idle, seat: null, grounded: true, cool: 0 };
 me.avatar.group.position.copy(me.pos); me.avatar.group.rotation.y = me.rot;
 scene.add(me.avatar.group);
 const others = new Map();
@@ -92,14 +96,15 @@ const on = {
     retry = 0; me.id = m.id; campName = m.room;
     voice.forgetAll();
     [...others.keys()].forEach(removePerson);
+    world.score(m.score); m.foot ? foot.set(m.foot.o, m.foot.v, m.foot.age) : foot.reset();
     m.people.forEach(addPerson);
     setGame(m.game); wipePaper(); m.strokes.forEach(stroke); world.board.changed();
-    if (!inside) enterCamp(); else toast('You are back in camp.');
+    if (!inside) enterCamp(); else toast('You are connected again.');
     if (voice.on) { send({ t: 'mic', on: true }); others.forEach((_, id) => voice.callTo(id)); }
     lastSent = ''; showPeople();
   },
-  full(m) { wanted = false; $('enter').disabled = false; $('gate-error').textContent = `This camp is full (${m.max} people). Pick another camp name.`; },
-  join({ who }) { addPerson(who); showPeople(); note(`${who.name} came to camp.`); voice.callTo(who.id); },
+  full(m) { wanted = false; $('enter').disabled = false; $('gate-error').textContent = `This lobby is full (${m.max} people). Pick another name.`; },
+  join({ who }) { addPerson(who); showPeople(); note(`${who.name} joined.`); voice.callTo(who.id); },
   leave({ id }) { const n = nameOf(id); removePerson(id); showPeople(); if (n) note(`${n} left.`); },
   move(m) { const p = others.get(m.id); if (p) { p.goal.set(...m.p); p.goalRot = m.r; if (p.state !== m.a && m.a) p.avatar.stop(); p.state = m.a; } },
   look(m) { const p = others.get(m.id); if (p) { p.look = m.look; p.avatar.setLook(m.look); showPeople(); } },
@@ -111,6 +116,9 @@ const on = {
     if (m.id !== me.id) sfx.pop();
   },
   emote(m) { const p = others.get(m.id); if (p) { p.avatar.play(m); if (m.emoji) bubble(p, m.emoji, true); } },
+  foot(m) { const p = others.get(m.id); if (p) p.avatar.play({ moves: ['kick'], speed: 2.4 }); foot.set(m.o, m.v, m.age); },
+  goal(m) { world.score(m.score); toast(`Goal! Blue ${m.score[0]}, coral ${m.score[1]}.`); setTimeout(() => foot.reset(), 1500); },
+  note(m) { const p = others.get(m.id); if (p && !voice.muted.has(m.id) && sfx.on) playNote(voice.ctx, m.n, Math.max(0, 1 - p.pos.distanceTo(me.pos) / 26)); },
   ball(m) { const p = others.get(m.id); if (p) { p.avatar.throwBall(); spawnBall(m.id, m.o, m.v); } },
   game(m) { setGame(m.game); },
   draw(m) { stroke(m); world.board.changed(); },
@@ -122,19 +130,26 @@ const on = {
 // ---------- join panel ----------
 const params = new URLSearchParams(location.search);
 $('name').value = store.get('name', '');
-$('room').value = params.get('camp') || 'camp';
+$('room').value = params.get('room') || 'lobby';
 const tabs = [['tab-join', 'pane-join'], ['tab-look', 'pane-look']];
 function pickTab(i, focus) { tabs.forEach(([t, p], k) => { $(t).ariaSelected = String(i === k); $(t).tabIndex = i === k ? 0 : -1; $(p).hidden = i !== k; }); if (focus) $(tabs[i][0]).focus(); }
 tabs.forEach(([t], i) => { $(t).onclick = () => pickTab(i); $(t).onkeydown = (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') pickTab(1 - i, true); }; });
 
 const press = (box, i) => [...box.children].forEach((b, k) => (b.ariaPressed = String(k === i)));
-function lookChanged() {
-  press($('colors'), look.color); press($('hats'), look.hat);
-  me.avatar.setLook({ ...look }); store.set('look', look);
+let part = 'body';
+const PARTS = [['body', 'Body'], ['hands', 'Hands'], ['shoes', 'Shoes'], ['hatc', 'Hat']];
+const setWheel = colorWheel((hex, done) => { look[part] = hex; lookChanged(done); });
+function lookChanged(save = true) {
+  const now = look[part] || look.body;
+  press($('colors'), COLORS.findIndex(([, c]) => c === now)); press($('hats'), look.hat); press($('parts'), PARTS.findIndex(([k]) => k === part));
+  me.avatar.setLook({ ...look }); if (save) store.set('look', look);
 }
-COLORS.forEach(([name, c], i) => { const b = el('button', { type: 'button', ariaLabel: name, title: name, onclick() { look.color = i; lookChanged(); } }); b.style.setProperty('--c', css(c)); $('colors').append(b); });
+const pickColor = (hex) => { look[part] = hex; setWheel(look[part] || look.body); lookChanged(); };
+PARTS.forEach(([k, name]) => $('parts').append(el('button', { type: 'button', textContent: name, onclick() { part = k; setWheel(look[k] || look.body); lookChanged(); } })));
+COLORS.forEach(([name, c]) => { const b = el('button', { type: 'button', ariaLabel: name, title: name, onclick() { pickColor(c); } }); b.style.setProperty('--c', c); $('colors').append(b); });
+$('parts').append(el('button', { type: 'button', id: 'reset', textContent: 'Reset', onclick() { pickColor(PLAIN[part]); } }));
 HATS.forEach((name, i) => $('hats').append(el('button', { type: 'button', textContent: name, onclick() { look.hat = i; lookChanged(); } })));
-lookChanged();
+setWheel(look.body); lookChanged();
 
 // Face picture: pan and zoom, then shrink to a small square
 const face = { img: null, x: 0, y: 0 };
@@ -164,36 +179,41 @@ $('face-canvas').onpointermove = (e) => { if (e.buttons) { face.x += e.movementX
 $('face-canvas').onpointerup = () => drawFace(true);
 $('face-canvas').onkeydown = (e) => { const d = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, -6], ArrowDown: [0, 6] }[e.key]; if (d) { e.preventDefault(); face.x += d[0]; face.y += d[1]; drawFace(true); } };
 
-function showSaved() {
-  const list = store.get('camps', []);
-  $('saved').hidden = !list.length;
-  $('saved').querySelector('ul').replaceChildren(...list.map((n) => el('li', {},
-    el('button', { type: 'button', textContent: n, onclick() { $('room').value = n; $('name').value.trim() ? $('gate').requestSubmit() : $('name').focus(); } }),
-    el('button', { type: 'button', textContent: 'Remove', ariaLabel: `Remove ${n}`, onclick() { store.set('camps', list.filter((x) => x !== n)); showSaved(); } }))));
+const favorites = () => store.get('favorites', []);
+const enterRoom = (n) => { $('room').value = n; $('name').value.trim() ? $('gate').requestSubmit() : $('name').focus(); };
+function showRooms() {
+  const f = favorites(), rec = store.get('recent', []).filter((n) => !f.includes(n));
+  const row = (key) => (n) => el('li', {}, el('button', { type: 'button', textContent: n, onclick() { enterRoom(n); } }),
+    el('button', { type: 'button', textContent: 'Remove', ariaLabel: `Remove ${n}`, onclick() { store.set(key, store.get(key, []).filter((x) => x !== n)); showRooms(); } }));
+  $('favs').replaceChildren(...f.map(row('favorites'))); $('no-favs').hidden = f.length > 0;
+  $('recent').hidden = !rec.length; $('recent').querySelector('ul').replaceChildren(...rec.map(row('recent')));
 }
-showSaved();
+showRooms();
+let installer = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; $('install').hidden = false; });
+$('install').onclick = () => { installer?.prompt(); $('install').hidden = true; };
 for (const id of ['name', 'room']) $(id).oninvalid = () => pickTab(0);
 $('gate').onsubmit = (e) => {
   e.preventDefault();
   const name = $('name').value.trim(), room = $('room').value.trim();
-  if (!name || !room) { pickTab(0); $('gate-error').textContent = name ? 'Type a camp name.' : 'Type your name first.'; return; }
+  if (!name || !room) { pickTab(0); $('gate-error').textContent = name ? 'Type a lobby name.' : 'Type your name first.'; return; }
   me.name = name; campName = room; store.set('name', name);
-  $('gate-error').textContent = ''; $('enter').disabled = true; $('enter').textContent = 'Walking there…';
+  $('gate-error').textContent = ''; $('enter').disabled = true; $('enter').textContent = 'Opening…';
   voice.unlock(); wanted = true; retry = 0; connect();
 };
 function enterCamp() {
   inside = true;
+  camera.clearViewOffset();
   document.body.classList.remove('outside');
   $('gate').hidden = true; $('hud').hidden = false;
   document.activeElement?.blur();
-  history.replaceState(null, '', '?camp=' + encodeURIComponent(campName));
-  document.title = `${campName} · Snowcamp`; $('camp-name').textContent = campName;
+  history.replaceState(null, '', '?room=' + encodeURIComponent(campName));
+  document.title = `${campName} · The Lounge`; $('camp-name').textContent = campName;
   showSaveState();
+  store.set('recent', [campName, ...store.get('recent', []).filter((n) => n !== campName)].slice(0, 4));
   me.tag = makeTag(me.name);
   // spread people out a little so nobody lands inside somebody else
-  const a = Math.random() * 1.6 - 0.8;
-  me.pos.set(Math.sin(a) * 8.6, 0, Math.cos(a) * 8.6); me.pos.y = groundY(me.pos.x, me.pos.z);
-  me.rot = a + Math.PI; cam.yaw = a; cam.pitch = 0.2;
+  goTo('Lobby');
   setChat(innerWidth > 800);
   if (!store.get('seenHelp', false) && matchMedia('(pointer: fine)').matches) { setHelp(true); setTimeout(() => setHelp(false), 14000); store.set('seenHelp', true); }
 }
@@ -215,7 +235,7 @@ const note = (t) => addLine(el('div', { className: 'note', textContent: t }));
 function showPeople() {
   $('people').replaceChildren(...everyone().map((p) => {
     const li = el('li', {}, el('span', { textContent: p.name }));
-    li.style.setProperty('--c', css(COLORS[p.look.color][1]));
+    li.style.setProperty('--c', p.look.body);
     if (p === me ? voice.on : p.mic) li.append(el('em', { textContent: 'Mic on' }));
     if (p === me) li.append(el('em', { textContent: 'You' }));
     else {
@@ -235,8 +255,8 @@ $('say').onsubmit = (e) => {
   send({ t: 'chat', text }); $('msg').value = ''; $('msg').blur(); // back to walking
 };
 $('msg').onkeydown = (e) => { if (e.key === 'Escape') $('msg').blur(); };
-const showSaveState = () => { $('save').textContent = store.get('camps', []).includes(campName) ? 'Saved' : 'Save'; };
-$('save').onclick = () => { const l = store.get('camps', []); store.set('camps', l.includes(campName) ? l.filter((x) => x !== campName) : [...l, campName]); showSaveState(); };
+const showSaveState = () => { const is = favorites().includes(campName); $('save').ariaPressed = String(is); $('save').ariaLabel = $('save').title = is ? 'Remove from favorites' : 'Add to favorites'; };
+$('save').onclick = () => { const l = favorites(); store.set('favorites', l.includes(campName) ? l.filter((x) => x !== campName) : [...l, campName]); showSaveState(); };
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied. Send it to your friends.'); } catch { prompt('Copy this link:', location.href); } };
 
 // ---------- buttons ----------
@@ -249,16 +269,23 @@ $('mic').onclick = async () => {
     catch (e) { toast(e.name === 'NotFoundError' ? 'No microphone found.' : 'The browser blocked the mic. Allow it in the address bar.'); }
     $('mic').disabled = false;
   }
-  $('mic').ariaPressed = String(voice.on); $('mic').querySelector('span').textContent = voice.on ? 'Mic is on' : 'Mic is off';
+  $('mic').ariaPressed = String(voice.on); $('mic').querySelector('span').textContent = voice.on ? 'Turn off mic' : 'Turn on mic';
   send({ t: 'mic', on: voice.on }); showPeople();
 };
-$('sound').onclick = () => { sfx.on = !sfx.on; voice.volume = sfx.on ? 1 : 0; $('sound').ariaPressed = String(sfx.on); $('sound').querySelector('span').textContent = sfx.on ? 'Sound is on' : 'Sound is off'; };
+$('sound').onclick = () => { sfx.on = !sfx.on; voice.volume = sfx.on ? 1 : 0; $('sound').ariaPressed = String(!sfx.on); $('sound').querySelector('span').textContent = sfx.on ? 'Mute others' : 'Unmute others'; };
 function setHelp(o) { $('help').hidden = !o; $('help-btn').ariaExpanded = String(o); }
 $('help-btn').onclick = () => setHelp($('help').hidden);
 $('full-btn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => toast('Full screen is not available here.')));
 document.onfullscreenchange = () => ($('full-btn').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen');
-$('lock-btn').onclick = async () => { try { await view.requestPointerLock(); } catch { toast('Mouse look is not available here.'); } };
-document.onpointerlockchange = () => { const l = document.pointerLockElement === view; $('lock-btn').ariaPressed = String(l); $('aim').hidden = !l; if (l) toast('Press Esc to get the mouse back.'); };
+const shiftLock = async () => { if (document.pointerLockElement) return document.exitPointerLock(); try { await view.requestPointerLock(); } catch { toast('Shift lock is not available here.'); } };
+$('lock-btn').onclick = shiftLock;
+const showGfx = () => ($('gfx-btn').textContent = `Graphics: ${gfx}`);
+showGfx();
+$('gfx-btn').onclick = () => {
+  gfx = { Auto: 'High', High: 'Low', Low: 'Auto' }[gfx]; store.set('gfx', gfx); showGfx();
+  ratio = startRatio(); resize(); renderer.shadowMap.enabled = gfx !== 'Low'; scene.traverse((o) => { if (o.material) [o.material].flat().forEach((m) => (m.needsUpdate = true)); });
+};
+document.onpointerlockchange = () => { const l = document.pointerLockElement === view; $('lock-btn').ariaPressed = String(l); $('aim').hidden = !l; if (l) toast('Shift lock is on. Press Shift to turn it off.'); };
 document.querySelectorAll('dialog').forEach((d) => { d.querySelector('.shut').onclick = () => d.close(); d.onclick = (e) => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }; });
 function openDialog(id) { document.exitPointerLock?.(); keys.clear(); $(id).showModal(); }
 
@@ -279,9 +306,12 @@ function doEmote(e) {
 }
 function setEmotes(o) { $('emotes').hidden = !o; $('emote-btn').ariaExpanded = String(o); }
 function showEmotes() {
-  $('emotes').replaceChildren(...allEmotes().map((e, i) => el('button', { onclick() { doEmote(e); setEmotes(false); } }, `${e.emoji || '✨'} ${e.name}`, ...(i < 9 ? [el('small', { textContent: i + 1 })] : []))),
-    ...custom.map((e, i) => el('button', { textContent: `Edit ${e.name}`, onclick() { openMaker(i); } })),
-    el('button', { textContent: 'Make an emote', onclick() { openMaker(-1); } }));
+  const list = allEmotes().slice(0, 9);
+  $('emotes').replaceChildren(...list.map((e, i) => {
+    const a = (i / list.length) * Math.PI * 2, b = el('button', { onclick() { doEmote(e); setEmotes(false); } }, el('b', { textContent: e.emoji || '✨' }), e.name);
+    b.style.translate = `${Math.sin(a) * 122}px ${-Math.cos(a) * 122}px`;
+    return b;
+  }), el('button', { className: 'mid', textContent: 'Make an emote', onclick() { openMaker(-1); } }));
 }
 showEmotes();
 $('emote-btn').onclick = () => setEmotes($('emotes').hidden);
@@ -291,10 +321,11 @@ function showPicked() {
 }
 Object.entries(MOVES).forEach(([k, [name]]) => $('m-moves').append(el('button', { type: 'button', textContent: name, onclick() { picked.push(k); $('m-error').textContent = ''; showPicked(); } })));
 function openMaker(i) {
+  $('m-saved').replaceChildren(...custom.map((e, k) => el('button', { type: 'button', textContent: `Change ${e.name}`, onclick() { openMaker(k); } })));
   const e = custom[i] || { name: '', emoji: '', moves: [], speed: 1 };
   editing = i; picked = [...e.moves]; $('m-name').value = e.name; $('m-emoji').value = e.emoji; $('m-speed').value = e.speed;
   $('m-delete').hidden = i < 0; $('maker-h').textContent = i < 0 ? 'Make an emote' : 'Change emote'; $('m-error').textContent = '';
-  setEmotes(false); showPicked(); openDialog('maker');
+  setEmotes(false); showPicked(); if (!$('maker').open) openDialog('maker');
 }
 const saveCustom = () => { store.set('emotes', custom); showEmotes(); $('maker').close(); };
 $('m-try').onclick = () => (picked.length ? me.avatar.play({ moves: picked, speed: +$('m-speed').value }) : ($('m-error').textContent = 'Pick at least one move.'));
@@ -303,6 +334,7 @@ $('maker-form').onsubmit = (ev) => {
   ev.preventDefault();
   if (!picked.length) return ($('m-error').textContent = 'Pick at least one move.');
   const e = { name: $('m-name').value.trim() || 'Emote', emoji: [...$('m-emoji').value.trim()].slice(0, 4).join(''), moves: [...picked], speed: +$('m-speed').value };
+  if (editing < 0 && custom.length >= 4) return ($('m-error').textContent = 'The wheel has room for 4 of your own. Change or delete one first.');
   editing < 0 ? custom.push(e) : (custom[editing] = e);
   saveCustom();
 };
@@ -312,7 +344,7 @@ const columns = Array.from({ length: 7 }, (_, c) => { const b = el('button', { a
 $('game-new').onclick = () => send({ t: 'game', act: 'new' });
 function setGame(g) {
   world.game.show(g.cells);
-  const [a, b] = g.players, mine = g.players.indexOf(me.id) + 1, name = (s) => nameOf(g.players[s - 1]) ?? (s === 1 ? 'Red' : 'Yellow'), color = ['', 'red', 'yellow'][g.turn];
+  const [a, b] = g.players, mine = g.players.indexOf(me.id) + 1, name = (s) => nameOf(g.players[s - 1]) ?? (s === 1 ? 'Coral' : 'Yellow'), color = ['', 'coral', 'yellow'][g.turn];
   const free = !g.players[g.turn - 1], canPlay = !g.winner && (mine === g.turn || (free && !mine));
   columns.forEach((btn, c) => {
     [...btn.children].forEach((i, r) => { const k = r * 7 + c, v = g.cells[k]; i.className = (v ? 'p' + v : '') + (g.line.includes(k) ? ' win' : ''); });
@@ -370,7 +402,10 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'KeyE') useNearest();
-  if (e.code === 'KeyF') throwBall();
+  if (e.code === 'KeyF') act();
+  if (e.key === 'Shift') shiftLock();
+  if (e.code === 'KeyM') openMap();
+  if (e.code === 'KeyB') setEmotes($('emotes').hidden);
   if (/^Digit[1-9]$/.test(e.code)) doEmote(allEmotes()[e.code.at(-1) - 1]);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -380,7 +415,7 @@ let drag = null;
 view.onpointerdown = (e) => {
   if (!inside) return;
   document.activeElement?.blur(); setEmotes(false); voice.unlock();
-  if (document.pointerLockElement === view) { if (!e.button) throwBall(); return; }
+  if (document.pointerLockElement === view) { if (!e.button) act(); return; }
   if (drag) return;
   view.setPointerCapture(e.pointerId); drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, at: performance.now(), button: e.button };
 };
@@ -393,7 +428,7 @@ view.onpointermove = (e) => {
 };
 view.onpointerup = (e) => {
   if (drag?.id !== e.pointerId) return;
-  if (drag.moved <= 5 && performance.now() - drag.at < 350 && !drag.button && e.pointerType === 'mouse') throwBall(e.clientX, e.clientY);
+  if (drag.moved <= 5 && performance.now() - drag.at < 350 && !drag.button && e.pointerType === 'mouse') act(e.clientX, e.clientY);
   drag = null;
 };
 view.onpointercancel = () => (drag = null);
@@ -409,17 +444,17 @@ $('stick').onpointerdown = $('stick').onpointermove = (e) => {
 };
 $('stick').onpointerup = $('stick').onpointercancel = () => { stick.x = stick.y = 0; knob.style.translate = ''; };
 for (const [id, code] of [['p-jump', 'Space'], ['p-slide', 'KeyC']]) { $(id).onpointerdown = () => keys.add(code); $(id).onpointerup = $(id).onpointercancel = $(id).onpointerleave = () => keys.delete(code); }
-$('p-throw').onpointerdown = () => throwBall();
+$('p-throw').onpointerdown = () => act();
 
 // ---------- things to use ----------
 let near = null;
 const flat = (p) => Math.hypot(me.pos.x - p.x, me.pos.z - p.z);
 function findNear() {
   if (me.seat) return { label: 'Stand up', act: standUp };
-  if (flat(TABLE) < 2.9) return { label: 'Play four in a row', act: () => openDialog('game') };
-  if (flat(BOARD) < 3.2) return { label: 'Draw on the board', act: () => openDialog('draw') };
+  const use = zoneAt(me.pos.x).uses.find((u) => flat(u) < u.r + 0.45);
+  if (use) return { label: use.label, act: () => openDialog(use.open) };
   const taken = (s) => [...others.values()].some((o) => o.state === STATE.sit && Math.hypot(o.goal.x - s.x, o.goal.z - s.z) < 0.4);
-  const seat = SEATS.filter((s) => flat(s) < 1.7 && !taken(s)).sort((a, b) => flat(a) - flat(b))[0];
+  const seat = zoneAt(me.pos.x).seats.filter((s) => flat(s) < 1.25 && Math.abs(s.y - me.pos.y) < 1.1 && !taken(s)).sort((a, b) => flat(a) - flat(b))[0];
   return seat && { label: 'Sit down', act: () => { me.seat = seat; me.vel.set(0, 0, 0); } };
 }
 function standUp() {
@@ -435,6 +470,48 @@ function showNear() {
   useLabel = near?.label ?? ''; $('use').hidden = !near;
   if (near) $('use').replaceChildren(el('kbd', { textContent: 'E' }), near.label);
 }
+
+// ---------- places ----------
+let portalAt = 0;
+function goTo(name) {
+  const p = places[name], a = Math.random() * 6.28, d = others.size ? Math.random() * 1.1 : 0;
+  me.seat = null; me.vel.set(0, 0, 0); me.pos.set(p.x + Math.cos(a) * d, 0, p.z + Math.sin(a) * d); collide(me.pos, 0.45);
+  me.pos.y = groundY(me.pos.x, me.pos.z); me.grounded = true; me.rot = p.rot; cam.yaw = p.rot + Math.PI; cam.pitch = 0.2; cam.at.set(0, 0, 0);
+  portalAt = performance.now() + 900;
+  const snow = zoneAt(me.pos.x).snow; $('p-slide').hidden = !snow; $('p-throw').textContent = snow ? 'Throw' : 'Kick';
+}
+function checkPortals() {
+  if (performance.now() < portalAt) return;
+  const p = zoneAt(me.pos.x).portals.find((q) => flat(q) < q.r);
+  if (p) goTo(p.to);
+}
+setupMap(goTo);
+function openMap() { openDialog('map'); drawDots(everyone(), me); }
+$('map-btn').onclick = openMap;
+setInterval(() => $('map').open && drawDots(everyone(), me), 250);
+setupPiano((n) => { voice.unlock(); if (sfx.on) playNote(voice.ctx, n, 1); send({ t: 'note', n }); });
+
+// ---------- football ----------
+const footTex = (() => { const c = el('canvas', { width: 256, height: 128 }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#1c1a20'; for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) { x.beginPath(); for (let k = 0; k < 5; k++) x.lineTo(21 + i * 42.7 + (r % 2) * 21 + Math.cos(k * 1.257) * 11, 18 + r * 31 + Math.sin(k * 1.257) * 9); x.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const footMesh = new THREE.Mesh(new THREE.SphereGeometry(0.32, 26, 18), new THREE.MeshStandardMaterial({ map: footTex, roughness: 0.5 }));
+footMesh.castShadow = true; scene.add(footMesh);
+const foot = new Football(footMesh, (side) => send({ t: 'goal', side }));
+function shoot(v) { const r2 = (a) => a.map((n) => +n.toFixed(2)); foot.set(r2(foot.p), r2(v)); send({ t: 'foot', o: foot.p, v: foot.v }); }
+function kick() {
+  if (me.cool > 0 || me.seat) return;
+  me.cool = 0.4; me.avatar.play({ moves: ['kick'], speed: 2.4 });
+  if (document.pointerLockElement) me.rot = cam.yaw + Math.PI;
+  if (foot.near(me.pos, 1.7) && !foot.scored) { shoot([Math.sin(me.rot) * 14, 4.6, Math.cos(me.rot) * 14]); sfx.splat(1); foot.touchAt = performance.now() + 350; }
+  else send({ t: 'emote', emoji: '', moves: ['kick'], speed: 2.4 });
+}
+function dribble() {
+  const now = performance.now();
+  if (now < foot.touchAt || foot.scored || !foot.near(me.pos, 0.82)) return;
+  const q = Math.hypot(me.vel.x, me.vel.z); if (q < 1) return;
+  foot.touchAt = now + 180;
+  shoot([me.vel.x * 1.3 + (foot.p[0] - me.pos.x) * 1.5, 0.6, me.vel.z * 1.3 + (foot.p[2] - me.pos.z) * 1.5]);
+}
+const act = (x, y) => (zoneAt(me.pos.x).snow ? throwBall(x, y) : kick());
 
 // ---------- snowballs ----------
 const balls = [], bits = [], ballGeo = new THREE.SphereGeometry(0.13, 10, 8), bitGeo = new THREE.IcosahedronGeometry(0.06, 0), snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
@@ -481,7 +558,7 @@ function stepBalls(dt) {
         if (!me.seat) { me.vel.x += b.v.x * 0.28; me.vel.z += b.v.z * 0.28; }
         cam.shake = calm.matches ? 0 : 0.28; toast(`${nameOf(b.owner) ?? 'Someone'} hit you with a snowball!`);
       } else if (hit && b.owner === me.id) toast(`You hit ${hit.name}!`);
-      if (hit || p.y < groundY(p.x, p.z) || inCabin(p.x, p.y, p.z)) { splat(p, hit ? 18 : 11); done = true; }
+      if (hit || p.y < groundY(p.x, p.z) || blocked(p.x, p.y, p.z)) { splat(p, hit ? 18 : 11); done = true; }
     }
     if (done) { scene.remove(b.m); balls.splice(i, 1); }
   }
@@ -504,8 +581,8 @@ function moveMe(dt) {
     if (going || jump) standUp();
     else { me.pos.set(me.seat.x, me.seat.y, me.seat.z); me.rot = me.seat.r; me.state = STATE.sit; return; }
   }
-  const p = me.pos, v = me.vel, ice = onIce(p.x, p.z), slide = has('KeyC');
-  const top = has('ShiftLeft', 'ShiftRight') || Math.hypot(stick.x, stick.y) > 0.95 ? 7.6 : 4.6;
+  const p = me.pos, v = me.vel, ice = onIce(p.x, p.z), slide = has('KeyC') && zoneAt(p.x).snow;
+  const top = 6.2;
   const sin = Math.sin(cam.yaw), cos = Math.cos(cam.yaw), wx = -sin * f + cos * s, wz = -cos * f - sin * s;
   if (slide && me.grounded) {
     if (me.state !== STATE.slide) { // a little push at the start
@@ -528,6 +605,7 @@ function moveMe(dt) {
   const g = groundY(p.x, p.z);
   if (p.y <= g || (me.grounded && p.y - g < 0.35)) { p.y = g; v.y = me.grounded ? Math.min(0, v.y) * 0 : 0; me.grounded = true; } else me.grounded = false;
   if (slide && q > 0.6) me.rot = turnTo(me.rot, Math.atan2(v.x, v.z), 1 - Math.exp(-9 * dt));
+  else if (document.pointerLockElement) me.rot = cam.yaw + Math.PI; // shift lock: face where you look
   else if (going) me.rot = turnTo(me.rot, Math.atan2(wx, wz), 1 - Math.exp(-13 * dt));
   me.state = !me.grounded ? STATE.air : slide ? STATE.slide : going ? STATE.walk : STATE.idle;
   if (me.state !== STATE.idle) me.avatar.stop();
@@ -546,18 +624,19 @@ function report(now) {
 // ---------- camera and labels ----------
 const tmp = new THREE.Vector3();
 function moveCamera(dt) {
-  if (!inside) { // the join screen shows your camper beside the panel
+  if (!inside) { // the join screen shows your character beside the panel
     const wide = innerWidth > 640, p = me.pos;
-    camera.position.set(p.x + (wide ? -0.5 : 0), p.y + 1.55, p.z + (wide ? 5.4 : 6.4));
-    camera.lookAt(p.x + (wide ? -Math.min(1.7, camera.aspect * 0.95) : 0), p.y + (wide ? 1.15 : -0.75), p.z);
+    camera.position.set(p.x, p.y + 1.62, p.z + (wide ? 4.9 : 5.2));
+    camera.lookAt(p.x, p.y + (wide ? 1.02 : -0.15), p.z);
+    camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * 0.16 : 0, 0, innerWidth, innerHeight);
     return;
   }
-  cam.at.lerp(tmp.set(me.pos.x, me.pos.y + (me.state === STATE.slide ? 1.05 : 1.65), me.pos.z), cam.at.lengthSq() ? 1 - Math.exp(-16 * dt) : 1);
+  cam.at.lerp(tmp.set(me.pos.x, me.pos.y + (me.state === STATE.slide ? 1.05 : 1.45), me.pos.z), cam.at.lengthSq() ? 1 - Math.exp(-16 * dt) : 1);
   const cp = Math.cos(cam.pitch), dir = tmp.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp);
   let d = 0.6;
   for (; d < cam.dist; d += 0.2) {
     const x = cam.at.x + dir.x * d, y = cam.at.y + dir.y * d, z = cam.at.z + dir.z * d;
-    if (inCabin(x, y, z, 0.35) || y < groundY(x, z) + 0.25) break;
+    if (blocked(x, y, z, 0.35) || y < groundY(x, z) + 0.25) break;
   }
   camera.position.copy(cam.at).addScaledVector(dir, Math.min(d, cam.dist));
   camera.lookAt(cam.at);
@@ -567,7 +646,7 @@ function placeTags() {
   camera.updateMatrixWorld();
   for (const p of everyone()) {
     if (!p.tag) continue;
-    const g = p.avatar.group.position, hat = p.look.hat === 3 ? 2.6 : 2.3;
+    const g = p.avatar.group.position, hat = [1.95, 2, 2.2, 2.05, 2.1, 2.15, 2.2, 2.4, 2, 2.1][p.look.hat];
     tmp.set(g.x, g.y + (p.state === STATE.slide ? 1.1 : hat), g.z);
     const d = tmp.distanceTo(camera.position); tmp.project(camera);
     const show = tmp.z < 1 && d < 45;
@@ -592,7 +671,8 @@ let last = performance.now(), slow = 0, frames = 0;
 renderer.setAnimationLoop((ms) => {
   const raw = Math.max(0, (ms - last) / 1000), dt = Math.min(0.05, raw), now = ms / 1000;
   last = ms;
-  if (inside) { moveMe(dt); report(now); showNear(); }
+  if (inside) { moveMe(dt); dribble(); checkPortals(); report(now); showNear(); }
+  foot.update(raw > 1 ? 1 : raw);
   me.avatar.group.position.copy(me.pos); me.avatar.group.rotation.y = me.rot;
   me.avatar.update(dt, me.state, me.speed);
   for (const p of others.values()) {
@@ -607,9 +687,9 @@ renderer.setAnimationLoop((ms) => {
   moveCamera(dt);
   world.update(dt, now, camera);
   placeTags();
-  if (inside) { placeVoices(now); sfx.fire(now, Math.hypot(me.pos.x, me.pos.z)); }
+  if (inside) { placeVoices(now); if (zoneAt(me.pos.x).snow) sfx.fire(now, Math.hypot(me.pos.x - 800, me.pos.z)); }
   renderer.render(scene, camera);
   // Slow computer: draw fewer pixels
-  frames++; if (raw > 0.03) slow++;
-  if (frames >= 90) { if (slow > 55 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); resize(); } frames = slow = 0; }
+  frames++; if (raw > 0.03 && raw < 0.25) slow++; // longer gaps mean a hidden tab
+  if (frames >= 90) { if (gfx === 'Auto' && slow > 55 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); resize(); } frames = slow = 0; }
 });

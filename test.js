@@ -1,12 +1,12 @@
-// Starts the server and lets fake campers talk to it. Run: npm test
+// Starts the server and lets fake people talk to it. Run: npm test
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 
 const PORT = 3977, srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => srv.stdout.once('data', r));
-const look = { color: 2, hat: 1, face: null };
-async function camper(name, room = 'Test Camp', l = look) {
+const look = { body: '#ff0000', hands: null, shoes: '#00ff00', hatc: '#0000ff', hat: 1, face: null };
+async function person(name, room = 'Test Room', l = look) {
   const ws = new WebSocket(`ws://localhost:${PORT}/ws`), got = [];
   ws.on('message', (d) => got.push(JSON.parse(d)));
   await new Promise((r) => ws.once('open', r));
@@ -20,14 +20,14 @@ async function camper(name, room = 'Test Camp', l = look) {
 }
 try {
   const get = (p) => fetch(`http://localhost:${PORT}${p}`).then((r) => r.status);
-  for (const p of ['/', '/js/main.js', '/js/world.js', '/js/avatar.js', '/js/voice.js', '/style.css', '/vendor/three/three.module.js', '/vendor/three/three.core.js', '/vendor/addons/utils/BufferGeometryUtils.js', '/vendor/font/national-park-latin-wght-normal.woff2']) assert.equal(await get(p), 200, p);
+  for (const p of ['/', '/js/main.js', '/js/world.js', '/js/avatar.js', '/js/extras.js', '/js/lobby.js', '/js/park.js', '/js/snow.js', '/js/kit.js', '/manifest.webmanifest', '/vendor/addons/geometries/RoundedBoxGeometry.js', '/js/voice.js', '/style.css', '/vendor/three/three.module.js', '/vendor/three/three.core.js', '/vendor/addons/utils/BufferGeometryUtils.js', '/vendor/font/gabarito-latin-wght-normal.woff2']) assert.equal(await get(p), 200, p);
   for (const p of ['/..%2fserver.js', '/%2e%2e%2fpackage.json', '/vendor/three/..%2f..%2f..%2fserver.js', '/server.js', '/vendor/']) assert.equal(await get(p), 404, p);
 
-  const a = await camper('Anna'), wa = await a.wait('welcome');
-  const b = await camper('Bo', 'test camp', { color: 99, hat: -1, face: 'javascript:alert(1)' }), wb = await b.wait('welcome');
-  const far = await camper('Far', 'elsewhere'); await far.wait('welcome');
+  const a = await person('Anna'), wa = await a.wait('welcome');
+  const b = await person('Bo', 'test room', { body: 'red;}', hat: -1, face: 'javascript:alert(1)' }), wb = await b.wait('welcome');
+  const far = await person('Far', 'elsewhere'); await far.wait('welcome');
   const j = await a.wait('join');
-  assert.equal(wb.people[0].name, 'Anna'); assert.deepEqual(j.who.look, { color: 0, hat: 0, face: null });
+  assert.equal(wb.people[0].name, 'Anna'); assert.deepEqual(j.who.look, { body: '#5fb0e8', hands: null, shoes: '#1c1a20', hatc: '#f27257', hat: 0, face: null });
 
   a.send({ t: 'chat', text: '  hi <b>there</b> ' }); assert.equal((await b.wait('chat')).text, 'hi <b>there</b>');
   for (const bad of ['nope', '[]', 'null', '{"t":"constructor"}', '{"t":"move","p":[1,2],"r":0}', '{"t":"move","p":[1e9,0,0],"r":0}', '{"t":"draw","pts":[1]}', '{"t":"emote","moves":["hack"]}', '{"t":"ball"}']) a.send(bad);
@@ -42,9 +42,14 @@ try {
   }
   await a.wait('game', (m) => m.game.winner === 1 && m.game.line.length === 4 && !m.game.cells[3]);
 
+  a.send({ t: 'foot', o: [400, 0.3, 0], v: [1, 2, 3] }); assert.deepEqual((await b.wait('foot')).v, [1, 2, 3]);
+  a.send({ t: 'note', n: 99 }); a.send({ t: 'note', n: 7 }); assert.equal((await b.wait('note')).n, 7);
+  a.send({ t: 'goal', side: 1 }); b.send({ t: 'goal', side: 1 }); assert.deepEqual((await b.wait('goal')).score, [0, 1]);
+  await new Promise((r) => setTimeout(r, 100)); assert.ok(!b.got.some((m) => m.t === 'goal'), 'one goal counts once');
+
   a.send({ t: 'draw', pts: [0, 0, 10, 10], c: 1, w: 5 }); await b.wait('draw');
-  const c = await camper('Cy'); assert.equal((await c.wait('welcome')).strokes.length, 1);
+  const c = await person('Cy'); assert.equal((await c.wait('welcome')).strokes.length, 1);
   b.ws.close(); assert.equal((await a.wait('leave')).id, wb.id);
-  assert.equal(far.got.length, 0, 'other camps hear nothing');
+  assert.equal(far.got.length, 0, 'other lobbies hear nothing');
   console.log('All server checks passed.');
 } catch (e) { console.error(e); process.exitCode = 1; } finally { srv.kill(); process.exit(); }

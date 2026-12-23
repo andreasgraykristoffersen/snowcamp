@@ -1,4 +1,4 @@
-// Snowcamp server: serves the page and passes messages between people in the same camp.
+// The Lounge server: serves the page and passes messages between people in the same lobby.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -16,12 +16,12 @@ const EMPTY_ROOM_MS = 10 * 60 * 1000;
 const MOUNTS = [
   ['/vendor/three/', path.join(ROOT, 'node_modules/three/build')],
   ['/vendor/addons/', path.join(ROOT, 'node_modules/three/examples/jsm')],
-  ['/vendor/font/', path.join(ROOT, 'node_modules/@fontsource-variable/national-park/files')],
+  ['/vendor/font/', path.join(ROOT, 'node_modules/@fontsource-variable/gabarito/files')],
   ['/', path.join(ROOT, 'public')],
 ];
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -47,16 +47,20 @@ const server = http.createServer(async (req, res) => {
 });
 
 // ---------- checking what clients send ----------
-const COLORS = 8, HATS = 7, INKS = 9;
+const HATS = 10, INKS = 9, NOTES = 25, FAR = 2000;
+const HEX = /^#[0-9a-f]{6}$/;
 const MOVES = new Set(['armsup', 'leftarm', 'rightarm', 'armsout', 'leanleft', 'leanright', 'jump', 'duck', 'spin', 'clap', 'bow', 'kick', 'wavea', 'waveb']);
 const FACE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 const text = (v, max) => [...String(v ?? '').replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, ' ').trim()].slice(0, max).join('');
 const int = (v, n) => (Number.isInteger(v) && v >= 0 && v < n ? v : 0);
 const nums = (a, len, lim) => Array.isArray(a) && a.length === len && a.every((n) => Number.isFinite(n) && Math.abs(n) <= lim);
-const roomKey = (v) => text(v, 32).toLowerCase() || 'camp';
+const roomKey = (v) => text(v, 32).toLowerCase() || 'lobby';
 const cleanLook = (l) => ({
-  color: int(l?.color, COLORS),
+  body: HEX.test(l?.body) ? l.body : '#5fb0e8',
+  hands: HEX.test(l?.hands) ? l.hands : null,
+  shoes: HEX.test(l?.shoes) ? l.shoes : '#1c1a20',
+  hatc: HEX.test(l?.hatc) ? l.hatc : '#f27257',
   hat: int(l?.hat, HATS),
   face: typeof l?.face === 'string' && l.face.length < 40000 && FACE.test(l.face) ? l.face : null,
 });
@@ -94,11 +98,11 @@ function dropPiece(g, id, col) {
   return false;
 }
 
-// ---------- camps ----------
+// ---------- lobbies ----------
 const rooms = new Map();
 function getRoom(key) {
   let room = rooms.get(key);
-  if (!room) rooms.set(key, (room = { key, people: new Map(), game: newGame(), strokes: [], points: 0, timer: null }));
+  if (!room) rooms.set(key, (room = { key, people: new Map(), game: newGame(), strokes: [], points: 0, foot: null, score: [0, 0], goalAt: 0, timer: null }));
   clearTimeout(room.timer);
   return room;
 }
@@ -111,7 +115,7 @@ const publicInfo = (p) => ({ id: p.id, name: p.name, look: p.look, p: p.p, r: p.
 
 const handlers = {
   move(me, room, m) {
-    if (!nums(m.p, 3, 200) || !Number.isFinite(m.r)) return;
+    if (!nums(m.p, 3, FAR) || !Number.isFinite(m.r)) return;
     me.p = m.p; me.r = m.r; me.a = int(m.a, 5);
     tell(room, { t: 'move', id: me.id, p: me.p, r: me.r, a: me.a }, me.id);
   },
@@ -130,7 +134,21 @@ const handlers = {
     tell(room, { t: 'emote', id: me.id, emoji: text(m.emoji, 4), moves, speed }, me.id);
   },
   ball(me, room, m) {
-    if (nums(m.o, 3, 200) && nums(m.v, 3, 40)) tell(room, { t: 'ball', id: me.id, o: m.o, v: m.v }, me.id);
+    if (nums(m.o, 3, FAR) && nums(m.v, 3, 40)) tell(room, { t: 'ball', id: me.id, o: m.o, v: m.v }, me.id);
+  },
+  foot(me, room, m) { // the football: everyone works out the same path from the last kick
+    if (!nums(m.o, 3, FAR) || !nums(m.v, 3, 30)) return;
+    room.foot = { o: m.o, v: m.v, at: Date.now() };
+    tell(room, { t: 'foot', id: me.id, o: m.o, v: m.v, age: 0 }, me.id);
+  },
+  goal(me, room, m) {
+    if (Date.now() - room.goalAt < 3000 || !room.foot) return;
+    room.goalAt = Date.now(); room.foot = null;
+    room.score[m.side ? 1 : 0]++;
+    tell(room, { t: 'goal', name: me.name, side: m.side ? 1 : 0, score: room.score });
+  },
+  note(me, room, m) {
+    if (Number.isInteger(m.n) && m.n >= 0 && m.n < NOTES) tell(room, { t: 'note', id: me.id, n: m.n }, me.id);
   },
   game(me, room, m) {
     if (m.act === 'new') room.game = newGame();
@@ -181,8 +199,8 @@ wss.on('connection', (ws) => {
       const key = roomKey(m.room);
       if ((rooms.get(key)?.people.size ?? 0) >= MAX_PEOPLE) { send(ws, { t: 'full', max: MAX_PEOPLE }); return ws.close(); }
       room = getRoom(key);
-      me = { ws, id: randomBytes(5).toString('hex'), name: text(m.name, 20) || 'Camper', look: cleanLook(m.look), p: [0, 0, 7], r: Math.PI, a: 0, mic: false };
-      send(ws, { t: 'welcome', id: me.id, room: key, people: [...room.people.values()].map(publicInfo), game: room.game, strokes: room.strokes });
+      me = { ws, id: randomBytes(5).toString('hex'), name: text(m.name, 20) || 'Guest', look: cleanLook(m.look), p: [1.5, 0, 5.6], r: Math.PI, a: 0, mic: false };
+      send(ws, { t: 'welcome', id: me.id, room: key, people: [...room.people.values()].map(publicInfo), game: room.game, strokes: room.strokes, score: room.score, foot: room.foot && { o: room.foot.o, v: room.foot.v, age: (Date.now() - room.foot.at) / 1000 } });
       room.people.set(me.id, me);
       tell(room, { t: 'join', who: publicInfo(me) }, me.id);
       return;
@@ -207,4 +225,4 @@ setInterval(() => {
   }
 }, 25000).unref();
 
-server.listen(PORT, () => console.log(`Snowcamp is open: http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`The Lounge is open: http://localhost:${PORT}`));
