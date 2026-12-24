@@ -80,7 +80,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 // ---------- checking what clients send ----------
-const HATS = 10, INKS = 9, NOTES = 25, FAR = 2000;
+const HATS = 10, INKS = 9, NOTES = 25, FAR = 8000;
 const HEX = /^#[0-9a-f]{6}$/;
 const MOVES = new Set(['armsup', 'leftarm', 'rightarm', 'armsout', 'leanleft', 'leanright', 'jump', 'duck', 'spin', 'clap', 'bow', 'kick', 'wavea', 'waveb']);
 const FACE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
@@ -164,9 +164,10 @@ const handlers = {
     tell(room, { t: 'look', id: me.id, look: me.look }, me.id);
   },
   emote(me, room, m) {
-    if (Array.isArray(m.keys)) { // made in the emote editor: each keyframe is a time and 19 numbers
-      if (!(m.length >= 0.2 && m.length <= 20) || !m.keys.length || m.keys.length > 61 || !m.keys.every((k, i) => nums(k, 20, 40) && k[0] >= (i ? m.keys[i - 1][0] : 0) && k[0] <= m.length)) return;
-      const out = { t: 'emote', id: me.id, emoji: text(m.emoji, 4), length: m.length, loop: !!m.loop, keys: m.keys };
+    if (Array.isArray(m.keys)) { // made in the emote editor: each keyframe is a time, 19 numbers and 7 more for each extra part
+      const parts = Array.isArray(m.parts) ? m.parts.slice(0, 20).map((p) => ({ s: int(p?.s, 10), to: int(p?.to, 6), c: HEX.test(p?.c) ? p.c : null })) : [], paint = Array.isArray(m.paint) ? [0, 1, 2, 3, 4].map((i) => (HEX.test(m.paint[i]) ? m.paint[i] : null)) : null;
+      if (!(m.length >= 0.2 && m.length <= 20) || !m.keys.length || m.keys.length > 61 || !m.keys.every((k, i) => nums(k, 20 + parts.length * 7, 40) && k[0] >= (i ? m.keys[i - 1][0] : 0) && k[0] <= m.length)) return;
+      const out = { t: 'emote', id: me.id, emoji: text(m.emoji, 4), length: m.length, loop: !!m.loop, keys: m.keys, parts, paint };
       me.loop = out.loop ? out : null;
       return tell(room, out, me.id);
     }
@@ -223,7 +224,7 @@ const handlers = {
   },
 };
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 160 * 1024 });
 wss.on('connection', (ws) => {
   let me = null, room = null, budget = 120, last = Date.now();
   ws.alive = true;

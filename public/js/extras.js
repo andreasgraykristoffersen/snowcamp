@@ -1,5 +1,5 @@
 // Color wheel, map, piano and football.
-import { places, GAP } from './world.js';
+import { places, GAP, TRIPS, FIRST } from './world.js';
 import { PITCH } from './park.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,6 +40,7 @@ export function colorWheel(onPick) {
 
 // ---------- map ----------
 const LOOKS = [{ cx: 95, cy: 78, k: 4, dz: 1 }, { cx: 385, cy: 150, k: 3.9, dz: 0 }, { cx: 95, cy: 222, k: 2.3, dz: 0 }, { cx: 385, cy: 350, k: 3.3, dz: 0 }, { cx: 95, cy: 358, k: 5, dz: -0.5 }];
+TRIPS.forEach(([, , , R], i) => LOOKS.push({ cx: 709 + (i % 3) * 122, cy: 44 + ((i / 3) | 0) * 88, k: 38 / R, dz: 0 })); // the trips are small tiles beside the big map
 const spot = (x, z) => { const i = Math.max(0, Math.min(LOOKS.length - 1, Math.round(x / GAP))), m = LOOKS[i]; return [m.cx + (x - i * GAP) * m.k, m.cy + (z - m.dz) * m.k]; };
 export function setupMap(go) {
   $('map-svg').innerHTML = `<rect x="31" y="26" width="128" height="104" rx="6" fill="#d9bfa2"/><circle cx="101" cy="59.600" r="17.600" fill="#e8582c" stroke="#e2a63a" stroke-width="3"/><circle cx="101" cy="59.600" r="10" fill="#23786b"/><rect x="137" y="40" width="21" height="40" fill="#a5552d"/><rect x="56" y="38" width="21" height="6" fill="#7d3f26"/><rect x="31" y="32" width="4" height="28" fill="#4a211a"/>
@@ -47,7 +48,9 @@ export function setupMap(go) {
     <circle cx="95" cy="222" r="69" fill="#e4ecfa"/><circle cx="125" cy="210" r="14" fill="#7fb4dc"/><circle cx="95" cy="222" r="4" fill="#ff7a2f"/><rect x="55" y="195" width="16" height="12" fill="#7d4e33" transform="rotate(-31 63 201)"/><circle cx="97" cy="172" r="14" fill="#c9d6ee"/>
     <rect x="454" y="54" width="62" height="14" fill="#f27257"/><rect x="471" y="222" width="133" height="13" fill="#b07a4a"/>
     <rect x="273" y="274" width="224" height="152" rx="10" fill="#6da34a"/><rect x="281" y="305" width="89" height="89" fill="#2f6f3a"/><path d="M290 314h71v71h-71zM300 324h51v51h-51zM311 335h29v29h-29z" fill="none" stroke="#e0c79c" stroke-width="4" stroke-dasharray="26 7"/><rect x="400" y="289" width="82" height="122" fill="#35b0cf"/><path d="M415 408V305H441V391H468V292" fill="none" stroke="#f4b634" stroke-width="7" stroke-dasharray="10 5"/>
-    <rect x="35" y="323" width="120" height="75" rx="5" fill="#c08a57"/><rect x="35" y="323" width="40" height="48" fill="#d9694c"/><rect x="75" y="323" width="40" height="48" fill="#3f7fa8"/><rect x="115" y="323" width="40" height="48" fill="#7b62b8"/><g id="dots"></g>${Object.entries(places).filter(([, p]) => !p.hidden).map(([n, p]) => { const [x, y] = spot(p.x, p.z); return `<text x="${x}" y="${y + 4}">${n}</text>`; }).join('')}`;
+    <rect x="35" y="323" width="120" height="75" rx="5" fill="#c08a57"/><rect x="35" y="323" width="40" height="48" fill="#d9694c"/><rect x="75" y="323" width="40" height="48" fill="#3f7fa8"/><rect x="115" y="323" width="40" height="48" fill="#7b62b8"/>${TRIPS.map(([, , , , , [a, b]], i) => { const m = LOOKS[FIRST + i]; return `<rect x="${m.cx - 59}" y="${m.cy - 42}" width="118" height="84" rx="9" fill="${a}"/><circle cx="${m.cx}" cy="${m.cy}" r="38" fill="${b}" opacity=".45"/><circle cx="${m.cx}" cy="${m.cy}" r="17" fill="${b}"/>`; }).join('')}<g id="dots"></g>${Object.entries(places).filter(([, p]) => !p.hidden).map(([n, p]) => { const i = Math.round(p.x / GAP), [x, y] = i < FIRST ? spot(p.x, p.z) : [LOOKS[i].cx, LOOKS[i].cy + 32]; return `<g class="go" role="button" tabindex="0" aria-label="Go to ${n}" data-to="${n}">${i < FIRST ? `<rect x="${x - n.length * 3.6}" y="${y - 11}" width="${n.length * 7.2}" height="22" fill="transparent"/>` : `<rect x="${x - 59}" y="${y - 74}" width="118" height="84" rx="9" fill="transparent"/>`}<text x="${x}" y="${y + 4}">${n}</text></g>`; }).join('')}`;
+  $('map-svg').onclick = (e) => { const n = e.target.closest('.go')?.dataset.to; if (n) { $('map').close(); go(n); } };
+  $('map-svg').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('map-svg').onclick(e); } };
   $('map-places').replaceChildren(...Object.keys(places).filter((n) => !places[n].hidden).map((n) => make('button', { textContent: n, ariaLabel: `Go to ${n}`, onclick() { $('map').close(); go(n); } })));
 }
 export function drawDots(people, me) {
@@ -68,7 +71,7 @@ export function playNote(ctx, n, volume) {
   for (const [m, g, type] of [[1, 1, 'triangle'], [2, 0.3, 'sine'], [3, 0.12, 'sine']]) { const o = ctx.createOscillator(), q = ctx.createGain(); o.type = type; o.frequency.value = f * m; q.gain.value = g; o.connect(q).connect(out); o.start(t); o.stop(t + 1.75); }
 }
 export function setupPiano(play) {
-  const letters = 'ZSXDCVGBHNJMQ2W3ER5T6Y7UI', names = ['C', 'C sharp', 'D', 'D sharp', 'E', 'F', 'F sharp', 'G', 'G sharp', 'A', 'A sharp', 'B'], keys = [];
+  const letters = 'AWSEDFTGYHUJKOLP123456789', names = ['C', 'C sharp', 'D', 'D sharp', 'E', 'F', 'F sharp', 'G', 'G sharp', 'A', 'A sharp', 'B'], keys = [];
   let white = 0;
   const hit = (i) => { play(i); keys[i].classList.add('down'); setTimeout(() => keys[i].classList.remove('down'), 170); };
   for (let i = 0; i < 25; i++) {

@@ -2,9 +2,9 @@
 
 A 3D hangout in the browser. Friends who use the same lobby name meet in the same place.
 
-There is a lobby with a sofa pit, a stage with a piano, a garden, a football pitch, a beach, a pier, beach huts, a snow village with cabins, an ice rink, a maze, an obstacle course and quiet rooms. You can chat, talk with your mic, draw, play four in a row, kick a ball and throw snowballs.
+There is a lobby with a sofa pit, a stage with a piano, a garden, a football pitch, a beach, a pier, beach huts, a snow village with cabins, an ice rink, a maze, an obstacle course and quiet rooms. A door in the lobby leads to the neon plaza, which has gates to twelve more places: playground, castle, moon base, candy land, farm, desert, pirate cove, jungle temple, volcano, mushroom forest, crystal fields and blossom garden. You can chat, talk with your mic, draw, play four in a row, kick a ball and throw snowballs.
 
-Make as many emotes as you like in the emote editor, or press Random for a new one. Your character can also be your own 3D file (GLB, GLTF, OBJ, FBX, STL or PLY).
+Make as many emotes as you like in the emote editor, or press Random for a new one. Emotes can have extra parts (wings, stars, eyes and more) and their own colors, and you can sort them into your own emote wheels. Your character can also be your own 3D file (GLB, GLTF, OBJ, FBX, STL or PLY).
 
 ## Run it
 
@@ -22,7 +22,7 @@ Open http://localhost:3000. `npm test` checks the server.
 
 - `server.js` passes messages between people and keeps the games, score and drawing.
 - `public/js/main.js` is the game itself: moving, chat, buttons.
-- `public/js/lobby.js`, `park.js`, `snow.js`, `play.js` and `quiet.js` build the places. `pose.js` and `maker.js` are the emotes, and `model.js` opens 3D files. `avatar.js` builds the characters.
+- `public/js/lobby.js`, `park.js`, `snow.js`, `play.js` and `quiet.js` build the first places. `town.js`, `wild.js` and `dream.js` build the ones behind the neon plaza with the tools in `land.js`; each is made the first time you go there. `world.js` ties them together. `pose.js` and `maker.js` are the emotes, and `model.js` opens 3D files. `avatar.js` builds the characters.
 
 ## Good to know
 

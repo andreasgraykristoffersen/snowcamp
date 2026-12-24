@@ -20,7 +20,7 @@ async function person(name, room = 'Test Room', l = look) {
 }
 try {
   const get = (p) => fetch(`http://localhost:${PORT}${p}`).then((r) => r.status);
-  for (const p of ['/', '/js/main.js', '/js/world.js', '/js/avatar.js', '/js/extras.js', '/js/pose.js', '/js/model.js', '/vendor/addons/loaders/OBJLoader.js', '/vendor/addons/loaders/GLTFLoader.js', '/vendor/addons/loaders/FBXLoader.js', '/vendor/addons/libs/meshopt_decoder.module.js', '/js/maker.js', '/js/play.js', '/js/quiet.js', '/js/lobby.js', '/js/park.js', '/js/snow.js', '/js/kit.js', '/manifest.webmanifest', '/vendor/addons/geometries/RoundedBoxGeometry.js', '/js/voice.js', '/style.css', '/vendor/three/three.module.js', '/vendor/three/three.core.js', '/vendor/addons/utils/BufferGeometryUtils.js', '/vendor/font/gabarito-latin-wght-normal.woff2']) assert.equal(await get(p), 200, p);
+  for (const p of ['/', '/js/main.js', '/js/world.js', '/js/avatar.js', '/js/extras.js', '/js/pose.js', '/js/model.js', '/vendor/addons/loaders/OBJLoader.js', '/vendor/addons/loaders/GLTFLoader.js', '/vendor/addons/loaders/FBXLoader.js', '/vendor/addons/libs/meshopt_decoder.module.js', '/js/maker.js', '/js/play.js', '/js/quiet.js', '/js/lobby.js', '/js/park.js', '/js/snow.js', '/js/kit.js', '/js/land.js', '/js/town.js', '/js/wild.js', '/js/dream.js', '/manifest.webmanifest', '/vendor/addons/geometries/RoundedBoxGeometry.js', '/js/voice.js', '/style.css', '/vendor/three/three.module.js', '/vendor/three/three.core.js', '/vendor/addons/utils/BufferGeometryUtils.js', '/vendor/font/gabarito-latin-wght-normal.woff2']) assert.equal(await get(p), 200, p);
   for (const p of ['/..%2fserver.js', '/%2e%2e%2fpackage.json', '/vendor/three/..%2f..%2f..%2fserver.js', '/server.js', '/vendor/']) assert.equal(await get(p), 404, p);
 
   const model = Buffer.concat([Buffer.from('LNG1'), Buffer.alloc(40, 7)]), post = (body, headers = {}) => fetch(`http://localhost:${PORT}/model`, { method: 'POST', body, headers });
@@ -59,6 +59,11 @@ try {
   const key = (at, v = 0) => [at, ...Array(19).fill(v)];
   for (const keys of [[], [key(0), [1, 2]], [key(0.5), key(0.2)], [key(0, 99)], [key(3)], Array(62).fill(key(0))]) a.send({ t: 'emote', length: 1, keys });
   a.send({ t: 'emote', emoji: '🐸', length: 1, loop: true, keys: [key(0), key(0.5, 0.3)] }); assert.equal((await b.wait('emote')).keys.length, 2);
+  const plus = (at, n) => [...key(at), ...Array(n * 7).fill(0.5)], parts = [{ s: 7, to: 4, c: '#ff0000' }, { s: 99, to: -1, c: 'url(x)' }];
+  a.send({ t: 'emote', length: 1, keys: [key(0)], parts }); // too few numbers for its parts, ignored
+  a.send({ t: 'emote', length: 1, loop: true, keys: [plus(0, 2), plus(0.5, 2)], parts, paint: ['#00ff00', 'red', null] }); const dressed = await b.wait('emote');
+  assert.equal(dressed.keys[0].length, 34); assert.deepEqual(dressed.parts[0], parts[0]); assert.equal(dressed.parts[1].c, null); assert.ok(dressed.parts[1].s >= 0 && dressed.parts[1].s < 10 && dressed.parts[1].to >= 0); assert.deepEqual(dressed.paint, ['#00ff00', null, null, null, null]);
+  a.send({ t: 'move', p: [9000, 0, 0], r: 0, a: 0 }); a.send({ t: 'move', p: [6800, 0, 3], r: 0, a: 0 }); assert.deepEqual((await b.wait('move')).p, [6800, 0, 3], 'the farthest place is inside the limit');
   const late = await person('Late'); assert.equal((await late.wait('welcome')).people.find((p) => p.name === 'Anna').loop.keys.length, 2); late.ws.close(); await b.wait('leave'); await a.wait('leave');
   a.send({ t: 'finish', course: 'maze', time: 31.26 }); assert.equal((await b.wait('finish')).time, 31.3);
 

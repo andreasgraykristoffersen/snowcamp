@@ -3,9 +3,14 @@
 import * as THREE from 'three';
 
 export const SIZE = 19;
+// Extra parts an emote can add. Each part adds seven numbers: xyz from what it sticks to, bow, turn, lean, size
+export const SHAPES = ['Ball', 'Block', 'Stick', 'Cone', 'Tube', 'Ring', 'Eye', 'Wing', 'Star', 'Heart'], EXTRA = 7, MAX_PARTS = 20;
+export const STICKS = ['Left hand', 'Right hand', 'Left foot', 'Right foot', 'Body', 'Head'];
+export const NEW_AT = [[0, 0.14, 0.12], [0, 0.14, 0.12], [0, 0.1, 0.2], [0, 0.1, 0.2], [0, 0.1, 0.62], [0, 0.62, 0]]; // where a new part starts
 export const PARTS = [['Left hand', 0], ['Right hand', 3], ['Left foot', 6], ['Right foot', 9], ['Body', 12]];
 export const REST = [[0.537, 0.806, 0], [-0.537, 0.806, 0], [0.18, 0.15, 0], [-0.18, 0.15, 0]];
 export const zero = () => Array(SIZE).fill(0);
+export const sizeOf = (e) => SIZE + (e.parts?.length ?? 0) * EXTRA;
 const mix = (a, b, f) => a + (b - a) * f;
 
 export function samplePose(e, t, out = zero()) {
@@ -15,7 +20,8 @@ export function samplePose(e, t, out = zero()) {
   if (e.loop && n > 1) { ta = a ? a[0] : k[n - 1][0] - e.length; tb = b ? b[0] : k[0][0] + e.length; a ??= k[n - 1]; b ??= k[0]; }
   else { a ??= k[0]; b ??= k[n - 1]; ta = a[0]; tb = b[0]; }
   let f = tb > ta ? Math.min(1, Math.max(0, (t - ta) / (tb - ta))) : 0; f = f * f * (3 - 2 * f);
-  for (let j = 0; j < SIZE; j++) out[j] = mix(a[j + 1], b[j + 1], f);
+  const many = Math.min(a.length, b.length) - 1; out.length = many;
+  for (let j = 0; j < many; j++) out[j] = mix(a[j + 1], b[j + 1], f);
   return out;
 }
 
@@ -69,7 +75,16 @@ export function randomEmote() {
   });
   const length = +(n * beat).toFixed(3);
   if (full) { const end = [...keys[0]]; end[0] = +(length - 0.002).toFixed(3); end[side + 1] = +full.toFixed(3); keys.push(end); }
-  return { name: `${pick(A)} ${pick(B)}`, emoji: pick(E), length, loop: true, keys };
+  const e = { name: `${pick(A)} ${pick(B)}`, emoji: pick(E), length, loop: true, keys };
+  if (Math.random() < 0.55) { // some come with silly extras
+    const color = () => '#' + new THREE.Color().setHSL(Math.random(), 0.75, 0.6).getHexString(), many = 1 + Math.floor(r(0, 3)); e.parts = [];
+    for (let k = 0; k < many; k++) {
+      const s = Math.floor(r(0, SHAPES.length)), to = Math.floor(r(0, 6)), at = NEW_AT[to], turn = r(-1, 1), wob = r(0, 0.25), big = r(-0.2, 0.9), full2 = Math.random() < 0.3 ? T : 0;
+      e.parts.push({ s, to, c: color() }); keys.forEach((q, i) => q.push(at[0], +(at[1] + (i % 2) * wob).toFixed(3), at[2], 0, +(turn + (full2 * i) / keys.length).toFixed(3), +(turn * (i % 2)).toFixed(3), +big.toFixed(3)));
+    }
+    if (Math.random() < 0.4) e.paint = STICKS.map((_, i) => (i < 5 && Math.random() < 0.5 ? color() : null));
+  }
+  return e;
 }
 
 // Emotes saved by the first version were lists of moves

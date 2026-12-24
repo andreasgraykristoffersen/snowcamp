@@ -1,6 +1,7 @@
 // The lobby: terrazzo floor, sunken sofa pit, big windows, desk, books and a stage.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { plazaView } from './town.js';
 import { random, mat, at, box, soft, cyl, ball, solid, canvasTexture, glow, sign, bump, sunset, sun, plant, buildTable, buildBoard } from './kit.js';
 
 const X = 16, Z0 = -12, Z1 = 14, H = 6.4;
@@ -69,6 +70,8 @@ export function buildLobby(paper) {
     b.position.set(x, h / 2 - 9, far ? -72 : -52 - rnd() * 8); g.add(b);
   }
 
+  plazaView(g, Z0);
+
   // the pit
   const arc = (r0, r1, a0, a1, h, y) => {
     const s = new THREE.Shape(); s.absarc(0, 0, r1, a0, a1, false); s.absarc(0, 0, r0, a1, a0, true);
@@ -122,7 +125,7 @@ export function buildLobby(paper) {
     solid(g, [soft(3, 0.24, 0.8, x, 0.55, -11.1)], mat(c)); solid(g, [box(2.9, 0.42, 0.7, x, 0.22, -11.1)], mat(0x5a2c1c)); boxes.push([x, -11.1, 3, 0.7]);
     for (const o of [-0.7, 0.7]) seats.push({ x: x + o, z: -11.05, r: 0, y: 0.5 });
   }
-  for (const [x, z, s] of [[-10.7, -11, 1.35], [-3, -11, 1.2], [5.4, -11, 1.35], [11.3, -11, 1.15], [14.8, -10.7, 1.6], [-14.9, -10.6, 1.5], [-14.8, 12.6, 1.5], [4, 13, 1.2], [14.8, 12.6, 1.6]]) { plant(g, x, z, s); circles.push({ x, z, r: 0.38 * s }); }
+  for (const [x, z, s] of [[-10.7, -11, 1.35], [-3, -11, 1.2], [11.3, -11, 1.15], [14.8, -10.7, 1.6], [-14.9, -10.6, 1.5], [-14.8, 12.6, 1.5], [4, 13, 1.2], [14.8, 12.6, 1.6]]) { plant(g, x, z, s); circles.push({ x, z, r: 0.38 * s }); }
 
   // hanging lamps
   const bulbs = [], caps = [], cords = [];
@@ -158,6 +161,7 @@ export function buildLobby(paper) {
   solid(g, [box(3, 3, 0.02, 0, 1.5, Z1 + 0.28)], new THREE.MeshBasicMaterial({ color: 0xf6b46a }), false);
   solid(g, [box(0.02, 3, 2.9, -X + 0.01, 1.5, 8)], new THREE.MeshBasicMaterial({ color: 0x9fc4f0 }), false);
   solid(g, [box(0.5, 3.1, 0.2, X, 1.55, 6.5), box(0.5, 3.1, 0.2, X, 1.55, 9.5), box(0.5, 0.2, 3.2, X, 3.08, 8)], mat(0xe2a63a, BRASS)); solid(g, [box(0.02, 3, 2.9, X - 0.01, 1.5, 8)], new THREE.MeshBasicMaterial({ color: 0xb18be8 }), false); sign(g, 'Quiet rooms', X - 0.03, 3.6, 8, -Math.PI / 2);
+  solid(g, [box(0.2, 3.1, 0.5, 3.1, 1.55, Z0 + 0.1), box(0.2, 3.1, 0.5, 6.04, 1.55, Z0 + 0.1), box(3.14, 0.2, 0.5, 4.57, 3.08, Z0 + 0.1)], mat(0xe2a63a, BRASS)); solid(g, [box(2.8, 3, 0.02, 4.57, 1.5, Z0 + 0.2)], new THREE.MeshBasicMaterial({ color: 0xc04fe0 }), false); sign(g, 'Neon plaza', 4.57, 3.6, Z0 + 0.3, 0);
   sign(g, 'Garden', 0, 3.6, Z1 - 0.03, Math.PI); sign(g, 'Snow village', -X + 0.03, 3.6, 8, Math.PI / 2);
 
   return {
@@ -168,7 +172,7 @@ export function buildLobby(paper) {
     },
     blocked: (x, y, z) => Math.abs(x) > X - 0.2 || z < Z0 + 0.25 || z > Z1 - 0.2 || y > H - 0.15,
     uses: [{ x: PIT.x, z: PIT.z, r: 2.3, label: 'Play four in a row', open: 'game' }, { x: -8, z: 13.4, r: 3, label: 'Draw on the board', open: 'draw' }, { x: P.x - 0.6, z: P.z, r: 1.7, label: 'Play the piano', open: 'piano' }],
-    portals: [{ x: 0, z: 13.6, r: 1, to: 'Garden' }, { x: -15.6, z: 8, r: 1, to: 'Snow village' }, { x: 15.6, z: 8, r: 1, to: 'Quiet rooms' }],
+    portals: [{ x: 4.57, z: -11.6, r: 0.9, to: 'Neon plaza' }, { x: 0, z: 13.6, r: 1, to: 'Garden' }, { x: -15.6, z: 8, r: 1, to: 'Snow village' }, { x: 15.6, z: 8, r: 1, to: 'Quiet rooms' }],
     places: [{ name: 'Lobby', x: 1.5, z: 5.6, rot: Math.PI }, { name: 'Stage', x: 9.4, z: -3.5, rot: Math.PI / 2 }],
     update: (dt, t, cam) => { dome.position.set(0, 0, 0); tick.forEach((f) => f(dt, t, cam)); },
   };

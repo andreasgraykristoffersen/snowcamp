@@ -42,7 +42,7 @@
     <input type="file" id="face-file" accept="image/*" hidden>
     <div id="face-edit" hidden>
       <canvas id="face-canvas" width="160" height="160" tabindex="0" role="img" aria-label="Your picture. Drag it or use the arrow keys to move it."></canvas>
-      <label>Zoom <input type="range" id="face-zoom" min="1" max="4" step="0.02" value="1"></label>
+      <div><p class="hint">Drag the picture to move it.</p><label>Zoom <input type="range" id="face-zoom" min="1" max="4" step="0.02" value="1"></label></div>
     </div>
     <h2>3D file</h2>
     <div class="row"><button type="button" id="model-pick">Use a 3D file</button><button type="button" id="model-drop" hidden>Remove 3D file</button></div>
@@ -82,7 +82,7 @@
     <button id="chat-btn" aria-expanded="true" aria-controls="chat"><i data-i="chat"></i><span>Chat</span><b id="unread" hidden></b></button>
   </div>
   <div id="stick" class="touch"><div></div></div>
-  <div id="pads" class="touch"><button id="p-slide" hidden>Slide</button><button id="p-throw">Kick</button><button id="p-jump">Jump</button></div>
+  <div id="pads" class="touch"><button id="p-slide" hidden>Slide</button><button id="p-throw" aria-label="Kick">⚽</button><button id="p-jump" aria-label="Jump">⤒</button></div>
 </div>
 
 <aside id="chat" aria-label="Chat" hidden>
@@ -103,8 +103,18 @@
 
 <dialog id="draw" aria-labelledby="draw-h">
   <header><h2 id="draw-h">Drawing board</h2><button class="shut" aria-label="Close"><i data-i="close"></i></button></header>
+  <p class="hint">Shared drawing. Draw with a mouse, pen or finger.</p>
   <div id="paper"></div>
   <div class="tools"><div id="inks" class="swatches" role="group" aria-label="Ink"></div><label>Size <input type="range" id="ink-size" min="3" max="50" value="8"></label><button id="wipe">Clear for everyone</button></div>
+</dialog>
+
+<dialog id="wheels" aria-labelledby="wheels-h">
+  <header><h2 id="wheels-h">Emote wheels</h2><button class="shut" aria-label="Close"><i data-i="close"></i></button></header>
+  <p class="hint">Make your own wheels. Each has room for 8 emotes, and they come first when you press Q.</p>
+  <h3>Your wheels</h3><div id="w-list" class="chips"></div>
+  <div id="w-edit"><label for="w-name">Name</label><input id="w-name" maxlength="20" autocomplete="off">
+    <p id="w-count" role="status"></p><input id="w-find" placeholder="Find an emote" aria-label="Find an emote" autocomplete="off"><div id="w-all" class="chips"></div></div>
+  <div class="row"><button id="w-done" class="main">Done</button><button id="w-delete">Delete this wheel</button></div>
 </dialog>
 
 <dialog id="maker" aria-labelledby="maker-h">
@@ -120,6 +130,8 @@
       <div id="m-side">
         <div class="pair"><div><label for="m-name">Name</label><input id="m-name" maxlength="20" required></div><div><label for="m-emoji">Emoji</label><input id="m-emoji" maxlength="8" placeholder="🎉"></div></div>
         <div id="m-parts" class="chips" role="group" aria-label="Part to move"></div>
+        <div class="row" id="m-extra"><select id="m-new" aria-label="Add a part"><option value="">Add a part</option></select><span id="m-paint"><input type="color" id="m-color" aria-label="Color of this part"><button type="button" id="m-plain">Normal color</button></span></div>
+        <div class="row" id="m-own" hidden><label>Sticks to <select id="m-stick"></select></label><button type="button" id="m-gone">Delete part</button></div>
         <label class="sl">Bow <input type="range" id="m-bow" min="-6.28" max="6.28" step="0.01"></label>
         <label class="sl">Turn <input type="range" id="m-turn" min="-6.28" max="6.28" step="0.01"></label>
         <label class="sl">Lean <input type="range" id="m-lean" min="-6.28" max="6.28" step="0.01"></label>
@@ -128,7 +140,7 @@
         <div class="row"><button type="button" id="m-stand">Stand normally</button><button type="button" id="m-part0">Reset part</button><button type="button" id="m-undo">Undo</button></div>
       </div>
     </div>
-    <p class="hint">Drag a hand, foot, the body, the head or the colored arrows. Drag the background to look around, and scroll to zoom. Moving something makes a keyframe at the yellow line.</p>
+    <p class="hint">Drag a hand, foot, the body, the head or the colored arrows. Drag the background to look around, and scroll to zoom. Moving something makes a keyframe at the yellow line. Add balls, wings, stars and more with Add a part.</p>
     <div id="m-line" role="slider" tabindex="0" aria-label="Timeline" aria-valuemin="0"><div id="m-keys"></div><div id="m-head"></div></div>
     <div class="row" id="m-tools"><button type="button" id="m-play" class="main">Play</button><output id="m-time"></output><button type="button" id="m-add">Add keyframe</button><button type="button" id="m-copy">Copy</button><button type="button" id="m-paste" disabled>Paste</button><button type="button" id="m-delkey">Delete keyframe</button><button type="button" id="m-slow">Slower</button><button type="button" id="m-fast">Faster</button>
       <label>Seconds <input type="number" id="m-length" min="0.3" max="20" step="any"></label><label><input type="checkbox" id="m-loop"> Repeat</label></div>
@@ -139,7 +151,7 @@
 
 <dialog id="map" aria-labelledby="map-h">
   <header><h2 id="map-h">Map</h2><button class="shut" aria-label="Close"><i data-i="close"></i></button></header>
-  <svg id="map-svg" viewBox="0 0 640 440" role="img" aria-label="Map showing where everyone is"></svg>
+  <svg id="map-svg" viewBox="0 0 1016 440" role="img" aria-label="Map showing where everyone is"></svg>
   <p class="hint">Pick a place to teleport there.</p>
   <div id="map-places" class="chips"></div>
 </dialog>

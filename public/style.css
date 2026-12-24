@@ -53,7 +53,7 @@ label:has(input[type=range]) { display: flex; align-items: center; gap: 10px; }
 .chips [aria-pressed=true] { box-shadow: 0 0 0 2px var(--snow), 0 0 0 4px #fff; }
 #face-edit { display: flex; align-items: center; gap: 16px; }
 #face-canvas { width: 104px; height: 104px; border-radius: 50%; cursor: grab; touch-action: none; flex: none; background: var(--drift); }
-#face-edit label { flex: 1; flex-direction: column; align-items: stretch; gap: 0; }
+#face-edit > div { flex: 1; } #face-edit label { flex-direction: column; align-items: stretch; gap: 0; }
 
 /* in camp */
 #top { position: fixed; left: var(--pad); top: max(14px, env(safe-area-inset-top)); display: flex; gap: 8px; }
@@ -140,7 +140,7 @@ select { font: inherit; color: inherit; height: 40px; padding: 0 10px; border: 1
 }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 #save svg { fill: none; } #save[aria-pressed=true] svg { fill: var(--gold); stroke: var(--gold); }
-#map { width: min(680px, calc(100vw - 20px)); } #map-svg { display: block; width: 100%; border-radius: 12px; background: #0c2a2a; margin-bottom: 10px; } #map-svg text { font: 650 12px "Gabarito", sans-serif; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: #0009; stroke-width: 3px; } #map-places { margin-top: 8px; }
+#map { width: min(1060px, calc(100vw - 20px)); } #map-svg .go { cursor: pointer; } #map-svg .go:hover rect, #map-svg .go:focus-visible rect { fill: #ffffff40; } #map-svg .go:focus-visible { outline: 0; } #map-svg { display: block; width: 100%; border-radius: 12px; background: #0c2a2a; margin-bottom: 10px; } #map-svg text { font: 650 12px "Gabarito", sans-serif; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: #0009; stroke-width: 3px; } #map-places { margin-top: 8px; }
 #piano { width: min(860px, calc(100vw - 20px)); } #keys { position: relative; height: 210px; display: flex; gap: 3px; margin-bottom: 12px; touch-action: none; }
 #keys button { padding: 0 0 8px; display: flex; align-items: end; justify-content: center; font-size: 13px; border-radius: 0 0 8px 8px; }
 #keys .w { flex: 1; min-width: 0; height: 100%; background: #fbf4e6; color: #4a5a55; } #keys .k { position: absolute; top: 0; width: 4.4%; height: 60%; min-height: 0; background: #1c1a20; color: #d8e4de; translate: -50% 0; z-index: 1; } #keys .down { background: var(--gold); color: var(--dark); }
@@ -151,3 +151,9 @@ select { font: inherit; color: inherit; height: 40px; padding: 0 10px; border: 1
 #m-orbit { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 14px; } #m-orbit input { width: 110px; }
 #model-edit { display: grid; gap: 10px; margin-top: 10px; } #model-edit[hidden] { display: none; } #pane-look .tick { display: flex; align-items: center; gap: 8px; } .tick input { width: 20px; height: 20px; accent-color: var(--gold); }
 @media (max-width: 640px) { #maker #m-orbit { display: none; } #maker header h2 { flex: 1 0 calc(100% - 60px); } #maker header .shut { order: 1; } #m-pick, #m-random { order: 2; } }
+#m-extra, #m-own { align-items: center; } #m-own[hidden], #m-paint[hidden] { display: none; } #m-paint { display: flex; gap: 8px; align-items: center; } #m-own label { display: flex; gap: 8px; align-items: center; }
+input[type=color] { width: 46px; height: 40px; padding: 3px; border: 1px solid var(--shade); border-radius: 10px; background: var(--night); cursor: pointer; }
+#e-top { position: absolute; left: 50%; top: -58px; translate: -50% 0; display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 14px; background: #153b3aee; } #e-top output { min-width: 128px; text-align: center; font-weight: 650; white-space: nowrap; }
+#emotes #e-top button { position: static; width: auto; min-width: 40px; height: 40px; margin: 0; padding: 0 12px; background: var(--drift); font-size: 15px; white-space: nowrap; }
+#wheels { width: min(620px, calc(100vw - 20px)); } #w-all { max-height: 36dvh; overflow-y: auto; margin: 6px -4px; padding: 4px; } #w-list { margin: 8px 0 14px; } #w-count { margin: 10px 0 8px; } #w-edit[hidden] { display: none; }
+@media (max-height: 540px) { #emotes { top: 50%; scale: .7; } }

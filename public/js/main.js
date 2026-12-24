@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildWorld, groundY, slope, onIce, collide, blocked, roomAt, zoneAt, places } from './world.js';
+import { buildWorld, groundY, slope, onIce, collide, blocked, roomAt, zoneAt, openZone, places } from './world.js';
 import { Avatar, COLORS, HATS, PLAIN, STATE } from './avatar.js';
 import { BUILT_IN, randomEmote, upgrade } from './pose.js';
 import { setupMaker } from './maker.js';
@@ -322,40 +322,62 @@ document.querySelectorAll('dialog').forEach((d) => { d.querySelector('.shut').on
 function openDialog(id) { document.exitPointerLock?.(); keys.clear(); $(id).showModal(); }
 
 // ---------- emotes ----------
-let custom = store.get('emotes', []).map(upgrade), page = 0;
-const PER_PAGE = 8;
-function allEmotes() { // the first page stays the same, then your own with the newest first
-  const find = $('e-find')?.value.trim().toLowerCase(), list = [...BUILT_IN.slice(0, PER_PAGE), ...[...custom].reverse(), ...BUILT_IN.slice(PER_PAGE)];
-  return find ? list.filter((e) => e.name.toLowerCase().includes(find) || e.emoji.includes(find)) : list;
+const PER_PAGE = 8, newId = () => Math.random().toString(36).slice(2, 10);
+let custom = store.get('emotes', []).map(upgrade), wheels = store.get('wheels', []), page = 0;
+if (custom.some((e) => !e.id)) { custom.forEach((e) => (e.id ??= newId())); store.set('emotes', custom); } // own wheels remember emotes by id
+const keyOf = (e) => (e.id ? 'c' + e.id : 'b' + e.name), everyEmote = () => [...BUILT_IN.slice(0, PER_PAGE), ...[...custom].reverse(), ...BUILT_IN.slice(PER_PAGE)]; // the first page stays the same, then your own with the newest first
+const found = (box) => { const f = $(box)?.value.trim().toLowerCase(); return f ? everyEmote().filter((e) => e.name.toLowerCase().includes(f) || e.emoji.includes(f)) : everyEmote(); };
+function pages() { // your own wheels, then all emotes, eight at a time
+  const all = found('e-find'), finding = !!$('e-find')?.value.trim(), n = Math.max(1, Math.ceil(all.length / PER_PAGE)), by = new Map(everyEmote().map((e) => [keyOf(e), e]));
+  const auto = Array.from({ length: n }, (_, i) => ({ name: `${finding ? 'Found' : 'All emotes'} ${i + 1} / ${n}`, items: all.slice(i * PER_PAGE, (i + 1) * PER_PAGE) }));
+  return finding ? auto : [...wheels.map((w) => ({ name: w.name || 'My wheel', items: w.items.map((k) => by.get(k)).filter(Boolean) })), ...auto];
 }
-const pageOf = () => allEmotes().slice(page * PER_PAGE, (page + 1) * PER_PAGE);
+const pageOf = () => pages()[page]?.items ?? [];
 function doEmote(e) {
   if (!e || !inside) return;
   me.avatar.play(e); bubble(me, e.emoji || '✨', true);
-  send({ t: 'emote', emoji: e.emoji || '✨', length: e.length, loop: e.loop, keys: e.keys });
+  send({ t: 'emote', emoji: e.emoji || '✨', length: e.length, loop: e.loop, keys: e.keys, parts: e.parts, paint: e.paint });
 }
 function setEmotes(o) { $('emotes').hidden = !o; $('emote-btn').ariaExpanded = String(o); if (o) showEmotes(); }
 let lastRandom = null;
 const openMaker = setupMaker({
   look, open: () => { setEmotes(false); openDialog('maker'); }, list: () => custom,
-  save(i, e) { const next = [...custom]; if (i < 0) next.push(e); else next[i] = e; if (!store.set('emotes', next)) return false; custom = next; page = i < 0 ? 1 : page; toast(`Saved ${e.name}. You have ${custom.length} of your own.`); doEmote(e); return true; },
-  remove(i) { custom = custom.filter((_, k) => k !== i); store.set('emotes', custom); },
+  save(i, e) { e.id ??= newId(); const next = [...custom]; if (i < 0) next.push(e); else next[i] = e; if (!store.set('emotes', next)) return false; custom = next; if (i < 0) page = wheels.length + 1; toast(`Saved ${e.name}. You have ${custom.length} of your own.`); doEmote(e); return true; },
+  remove(i) { const k = keyOf(custom[i]); custom = custom.filter((_, q) => q !== i); store.set('emotes', custom); wheels.forEach((w) => (w.items = w.items.filter((q) => q !== k))); store.set('wheels', wheels); },
 });
-const wheel = el('div'), foot2 = el('div', { id: 'e-foot' }), turnPage = (d) => { const n = Math.max(1, Math.ceil(allEmotes().length / PER_PAGE)); page = (page + d + n) % n; showEmotes(); };
-foot2.append(el('button', { textContent: '‹', ariaLabel: 'Previous emotes', onclick: () => turnPage(-1) }), el('output', { id: 'e-page' }), el('button', { textContent: '›', ariaLabel: 'More emotes', onclick: () => turnPage(1) }),
-  el('input', { id: 'e-find', placeholder: 'Find', ariaLabel: 'Find an emote', oninput() { page = 0; showEmotes(); } }),
-  el('button', { textContent: 'Random', onclick() { lastRandom = randomEmote(); doEmote(lastRandom); $('e-keep').hidden = false; } }), el('button', { id: 'e-keep', textContent: 'Keep it', hidden: true, onclick() { openMaker(-1, lastRandom); } }));
-$('emotes').append(wheel, foot2);
+const wheel = el('div'), turnPage = (d) => { const n = pages().length; page = (page + d + n) % n; showEmotes(); };
+$('emotes').append(el('div', { id: 'e-top' }, el('button', { textContent: '‹', ariaLabel: 'Previous wheel', onclick: () => turnPage(-1) }), el('output', { id: 'e-page' }), el('button', { textContent: '›', ariaLabel: 'Next wheel', onclick: () => turnPage(1) }), el('button', { textContent: 'My wheels', onclick() { openWheels(); } })), wheel,
+  el('div', { id: 'e-foot' }, el('input', { id: 'e-find', placeholder: 'Find', ariaLabel: 'Find an emote', oninput() { page = 0; showEmotes(); } }),
+    el('button', { textContent: 'Random', onclick() { lastRandom = randomEmote(); doEmote(lastRandom); $('e-keep').hidden = false; } }), el('button', { id: 'e-keep', textContent: 'Keep it', hidden: true, onclick() { openMaker(-1, lastRandom); } })));
 $('emotes').onwheel = (e) => turnPage(Math.sign(e.deltaY));
 function showEmotes() {
-  const list = pageOf(), n = Math.max(1, Math.ceil(allEmotes().length / PER_PAGE));
-  $('e-page').textContent = `${page + 1} / ${n}`;
-  wheel.replaceChildren(...list.map((e, i) => {
-    const a = (i / Math.max(4, list.length)) * Math.PI * 2, b = el('button', { onclick() { doEmote(e); setEmotes(false); } }, el('b', { textContent: e.emoji || '✨' }), e.name);
+  const all = pages(); page = Math.min(page, all.length - 1); const { name, items } = all[page];
+  $('e-page').textContent = name;
+  wheel.replaceChildren(...items.map((e, i) => {
+    const a = (i / Math.max(4, items.length)) * Math.PI * 2, b = el('button', { onclick() { doEmote(e); setEmotes(false); } }, el('b', { textContent: e.emoji || '✨' }), e.name);
     b.style.translate = `${Math.sin(a) * 122}px ${-Math.cos(a) * 122}px`;
     return b;
   }), el('button', { className: 'mid', textContent: 'Make an emote', onclick() { openMaker(); } }));
 }
+
+// ---------- your own emote wheels ----------
+let editing = 0;
+function openWheels() { setEmotes(false); editing = Math.min(page, Math.max(0, wheels.length - 1)); $('w-find').value = ''; showWheels(); openDialog('wheels'); }
+function showWheels() {
+  const w = wheels[editing];
+  $('w-list').replaceChildren(...wheels.map((q, i) => el('button', { textContent: q.name || 'My wheel', ariaPressed: String(i === editing), onclick() { editing = i; showWheels(); } })), el('button', { textContent: '+ New wheel', onclick() { wheels.push({ name: `Wheel ${wheels.length + 1}`, items: [] }); editing = wheels.length - 1; keepWheels(); showWheels(); $('w-name').select(); } }));
+  $('w-edit').hidden = $('w-delete').hidden = !w; if (!w) return;
+  $('w-name').value = w.name; showChoices();
+}
+function showChoices() {
+  const w = wheels[editing], full = w.items.length >= PER_PAGE; $('w-count').textContent = `${w.items.length} of ${PER_PAGE} emotes. Press one to add it or take it off.`;
+  $('w-all').replaceChildren(...found('w-find').map((e) => { const k = keyOf(e), on = w.items.includes(k); return el('button', { textContent: `${e.emoji || '✨'} ${e.name}`, ariaPressed: String(on), disabled: full && !on, onclick() { const at = $('w-all').scrollTop; w.items = on ? w.items.filter((q) => q !== k) : [...w.items, k]; keepWheels(); showChoices(); $('w-all').scrollTop = at; } }); }));
+}
+const keepWheels = () => { if (!store.set('wheels', wheels)) toast('There is no room left in this browser.'); };
+$('w-name').oninput = (e) => { wheels[editing].name = e.target.value; keepWheels(); $('w-list').children[editing].textContent = e.target.value || 'My wheel'; };
+$('w-find').oninput = showChoices;
+$('w-done').onclick = () => { page = wheels.length ? editing : 0; $('e-find').value = ''; $('wheels').close(); setEmotes(true); };
+$('w-delete').onclick = () => { wheels.splice(editing, 1); editing = Math.max(0, editing - 1); page = 0; keepWheels(); showWheels(); };
 $('emote-btn').onclick = () => setEmotes($('emotes').hidden);
 
 // ---------- four in a row ----------
@@ -485,7 +507,7 @@ function findNear() {
 }
 function standUp() {
   const s = me.seat; if (!s) return;
-  me.seat = null; me.pos.set(s.x + Math.sin(s.r) * 0.85, 0, s.z + Math.cos(s.r) * 0.85); me.pos.y = groundY(me.pos.x, me.pos.z);
+  me.seat = null; me.pos.set(s.x + Math.sin(s.r) * 0.85, 0, s.z + Math.cos(s.r) * 0.85); me.pos.y = groundY(me.pos.x, me.pos.z, s.y + 0.3);
 }
 const useNearest = () => near?.act();
 $('use').onclick = () => { useNearest(); $('use').blur(); };
@@ -501,20 +523,22 @@ function showNear() {
 let portalAt = 0;
 function goTo(name) {
   const p = places[name], a = Math.random() * 6.28, d = others.size ? Math.random() * 1.1 : 0;
-  me.seat = null; me.vel.set(0, 0, 0); me.pos.set(p.x + Math.cos(a) * d, 0, p.z + Math.sin(a) * d); collide(me.pos, 0.45);
+  openZone(p.x); me.seat = null; me.vel.set(0, 0, 0); me.pos.set(p.x + Math.cos(a) * d, 0, p.z + Math.sin(a) * d); collide(me.pos, 0.45);
   me.pos.y = groundY(me.pos.x, me.pos.z); me.grounded = true; me.rot = p.rot; cam.yaw = p.rot + Math.PI; cam.pitch = 0.2; cam.at.set(0, 0, 0);
   portalAt = performance.now() + 900;
-  const snow = zoneAt(me.pos.x).snow; $('p-slide').hidden = !snow; $('p-throw').textContent = snow ? 'Throw' : 'Kick';
+  const snow = zoneAt(me.pos.x).snow; $('p-slide').hidden = !snow; $('p-throw').textContent = snow ? '❄️' : '⚽'; $('p-throw').ariaLabel = snow ? 'Throw' : 'Kick';
 }
 let roomNow = '';
 function checkPlace(dt) {
   const q = zoneAt(me.pos.x), room = roomAt(me.pos);
   if (room !== roomNow) { roomNow = room; if (!room.endsWith(' ')) toast('Only people in this room can hear you.'); }
   if (!q.watch || me.seat) return;
-  if (me.grounded) me.pos.x += q.carry(me.pos.x - q.x, me.pos.z, dt);
+  if (me.grounded && q.carry) me.pos.x += q.carry(me.pos.x - q.x, me.pos.z, dt);
   const w = q.watch({ x: me.pos.x - q.x, y: me.pos.y, z: me.pos.z }, me.grounded);
   if (!w) return;
-  if (w.back) { me.pos.set(w.back[0] + q.x, 0, w.back[1]); me.pos.y = groundY(me.pos.x, me.pos.z); me.vel.set(0, 0, 0); me.grounded = true; sfx.splat(0); toast('Splash! Try again.'); }
+  if (w.back) { me.pos.set(w.back[0] + q.x, 0, w.back[1]); me.pos.y = groundY(me.pos.x, me.pos.z); me.vel.set(0, 0, 0); me.grounded = true; sfx.splat(0); toast(w.text ?? 'Splash! Try again.'); }
+  if (w.bounce) { me.vel.y = w.bounce; me.grounded = false; sfx.pop(); }
+  if (w.note !== undefined) { if (sfx.on) playNote(voice.ctx, w.note, 1); send({ t: 'note', n: w.note }); }
   if (w.push) { me.vel.set(w.push[0], 3, w.push[1]); me.grounded = false; }
   if (w.say) toast(w.say);
   if (w.done) { const best = store.get('best-' + w.done, 1e9); if (w.time < best) store.set('best-' + w.done, w.time); send({ t: 'finish', course: w.done, time: w.time }); doEmote(BUILT_IN[2]); }
@@ -637,12 +661,12 @@ function moveMe(dt) {
   const q = Math.hypot(v.x, v.z);
   if (q > 15) { v.x *= 15 / q; v.z *= 15 / q; }
   if (jump && me.grounded) { v.y = 6.4; me.grounded = false; }
-  v.y -= 17 * dt;
-  const ox = p.x, oz = p.z, tall = (x, z) => groundY(x, z) - Math.max(p.y, py) > 0.6, py = p.y; // too high to step onto
+  v.y -= 17 * (zoneAt(p.x).gravity ?? 1) * dt;
+  const ox = p.x, oz = p.z, tall = (x, z) => groundY(x, z, Math.max(p.y, py)) - Math.max(p.y, py) > 0.6, py = p.y; // too high to step onto
   p.addScaledVector(v, dt);
   collide(p, 0.45);
   if (tall(p.x, p.z)) { if (!tall(ox, p.z)) { p.x = ox; v.x = 0; } else if (!tall(p.x, oz)) { p.z = oz; v.z = 0; } else { p.x = ox; p.z = oz; v.x = v.z = 0; } }
-  const g = groundY(p.x, p.z);
+  const g = groundY(p.x, p.z, Math.max(p.y, py));
   if (p.y <= g || (me.grounded && p.y - g < 0.35)) { p.y = g; v.y = me.grounded ? Math.min(0, v.y) * 0 : 0; me.grounded = true; } else me.grounded = false;
   if (slide && q > 0.6) me.rot = turnTo(me.rot, Math.atan2(v.x, v.z), 1 - Math.exp(-9 * dt));
   else if (document.pointerLockElement) me.rot = cam.yaw + Math.PI; // shift lock: face where you look
@@ -675,7 +699,7 @@ function moveCamera(dt) {
   let d = 0.6;
   for (; d < cam.dist; d += 0.2) {
     const x = cam.at.x + dir.x * d, y = cam.at.y + dir.y * d, z = cam.at.z + dir.z * d;
-    if (blocked(x, y, z, 0.35) || y < groundY(x, z) + 0.25) break;
+    if (blocked(x, y, z, 0.35) || y < groundY(x, z, y) + 0.25) break;
   }
   camera.position.copy(cam.at).addScaledVector(dir, Math.min(d, cam.dist));
   camera.lookAt(cam.at);

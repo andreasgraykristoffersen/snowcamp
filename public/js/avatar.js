@@ -1,7 +1,7 @@
 // The character: a round bean with floating hands, shoes, hats and a face.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { applyPose, samplePose, zero } from './pose.js';
+import { EXTRA, SIZE, applyPose, samplePose, zero } from './pose.js';
 import { ModelBody, getModel } from './model.js';
 
 export const COLORS = [['Yellow', '#f4b634'], ['Coral', '#f27257'], ['Blue', '#5fb0e8'], ['Green', '#7fca62'], ['Purple', '#b18be8'], ['Pink', '#f28fb8'], ['Teal', '#3dc0ad'], ['Cream', '#f3ead6']];
@@ -63,6 +63,20 @@ const HAT = {
   9(g, c) { for (const s of [-1, 1]) mesh(g, new THREE.TorusGeometry(0.17, 0.05, 10, 16, 1.7).rotateZ(s > 0 ? -0.5 : 1.94).translate(s * 0.2, 0.36, 0), c); },
 };
 
+// Shapes an emote can add, all about the size of a hand
+const outline = (pts, d) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map((p) => new THREE.Vector2(...p))), { depth: d, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 }).translate(0, 0, -d / 2);
+const heart = () => { const p = []; for (let i = 0; i < 40; i++) { const t = (i / 40) * Math.PI * 2; p.push([0.0115 * 16 * Math.sin(t) ** 3, 0.0115 * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]); } return p; };
+const SHAPE = [
+  () => sphere(0.17), () => new THREE.BoxGeometry(0.28, 0.28, 0.28), () => new THREE.CapsuleGeometry(0.035, 0.75, 6, 12), () => new THREE.ConeGeometry(0.17, 0.4, 24), () => new THREE.CylinderGeometry(0.1, 0.1, 0.45, 24, 1), () => new THREE.TorusGeometry(0.2, 0.045, 12, 32),
+  () => sphere(0.14), () => outline([[0, 0.05], [0.18, 0.32], [0.62, 0.42], [0.55, 0.2], [0.42, 0.1], [0.36, -0.06], [0.22, -0.08], [0.14, -0.2], [0, -0.12]], 0.03),
+  () => outline(Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.1 : 0.23; return [Math.cos(a) * r, Math.sin(a) * r]; }), 0.06), () => outline(heart(), 0.07),
+], shapeGeo = [], pupil = sphere(0.07, 0, 0, 0.09);
+export function makePart({ s, c }, plain) {
+  const m = new THREE.Mesh((shapeGeo[s] ??= (SHAPE[s] ?? SHAPE[0])()), mat(s === 6 ? '#ffffff' : c || plain, { side: s === 7 ? THREE.DoubleSide : THREE.FrontSide, emissiveIntensity: 0.22 })); m.material.emissive.copy(m.material.color); m.castShadow = true;
+  if (s === 6) { const q = mat(c || '#15141a', { roughness: 0.2 }); m.add(new THREE.Mesh(pupil, q)); }
+  return m;
+}
+
 const damp = (a, b, k) => a + (b - a) * k;
 
 export class Avatar {
@@ -81,6 +95,7 @@ export class Avatar {
     mesh(this.drawn, G.smile, BLACK);
     this.arms = [1, -1].map((s) => { const a = new THREE.Group(); a.position.set(s * 0.27, 1.13, 0); r.add(a); mesh(a, G.hand, P.hands); return a; });
     this.legs = [1, -1].map((s) => { const l = new THREE.Group(); l.position.set(s * 0.18, 0.15, 0); r.add(l); mesh(l, G.shoe, P.shoes); return l; });
+    this.extras = new THREE.Group(); r.add(this.extras); this.bits = []; this.worn = null;
     this.hat = null;
     this.pose = { lx: 0, lz: 0.69, rx: 0, rz: 0.69, lean: 0, bow: 0, y: 0, squash: 1, legL: 0, legR: 0 };
     this.phase = Math.random() * 6; this.emote = null; this.free = 0; this.key = zero(); this.throwing = 0; this.blink = 2;
@@ -132,7 +147,26 @@ export class Avatar {
     this.lift = own ? own.tall * size - 1.62 : 0; // how much higher the name goes
   }
 
-  play(emote) { this.emote = emote.keys ? { ...emote, t: 0 } : { moves: emote.moves, speed: emote.speed || 1, t: 0 }; }
+  // Put on the extra parts and colors of an emote, or take them off with null
+  wear(e) {
+    if (this.worn === e) return;
+    this.worn = e;
+    for (const b of this.bits) { this.extras.remove(b); b.material.dispose(); b.children[0]?.material.dispose(); }
+    this.bits = (e?.parts ?? []).map((p) => { const b = makePart(p, this.look.body); b.userData.to = p.to; this.extras.add(b); return b; });
+    this.tint?.forEach((m) => m?.dispose()); const P = this.paint, base = [P.hands, P.hands, P.shoes, P.shoes, P.body];
+    this.tint = base.map((m, i) => { const c = e?.paint?.[i]; if (!c) return null; const q = m.clone(); q.color.set(c); q.emissive.set(c); return q; });
+    [...this.arms.map((a) => a.children[0]), ...this.legs.map((l) => l.children[0]), this.bean].forEach((m, i) => (m.material = this.tint[i] ?? base[i]));
+    if (this.own) this.own.paint(e?.paint?.[4] || this.look.body);
+  }
+  placeBits(p) {
+    this.bits.forEach((b, i) => {
+      const o = SIZE + i * EXTRA, to = b.userData.to, a = b.position;
+      if (to < 2) a.set(0, -0.42 * this.arms[to].scale.y, 0).applyEuler(this.arms[to].rotation).add(this.arms[to].position); else if (to < 4) a.copy(this.legs[to - 2].position); else a.set(0, to === 4 ? 0.8 : this.head.position.y + 0.02, 0);
+      a.x += p[o] || 0; a.y += p[o + 1] || 0; a.z += p[o + 2] || 0; b.rotation.set(p[o + 3] || 0, p[o + 4] || 0, p[o + 5] || 0, 'YXZ'); b.scale.setScalar(Math.max(0.05, 1 + (p[o + 6] || 0)));
+    });
+  }
+
+  play(emote) { this.emote = emote.keys ? { ...emote, from: emote, t: 0 } : { moves: emote.moves, speed: emote.speed || 1, t: 0 }; }
   stop() { this.emote = null; }
   throwBall() { this.throwing = 0.32; }
 
@@ -185,6 +219,8 @@ export class Avatar {
     this.free = keyed ? damp(this.free, 1, 1 - Math.exp(-16 * dt)) : damp(this.free, 0, 1 - Math.exp(-14 * dt));
     if (!keyed && this.free < 0.01) this.free = 0;
     if (this.free) { if (!keyed) for (const i of [15, 16, 17]) this.key[i] %= Math.PI * 2; applyPose(this, this.key, this.free); }
+    this.wear(keyed && (this.emote.parts?.length || this.emote.paint) ? this.emote.from : null);
+    if (this.bits.length) this.placeBits(this.key);
     this.own?.aim(this.arms, this.legs);
     this.blink -= dt;
     const shut = this.blink < 0.12;
@@ -192,5 +228,5 @@ export class Avatar {
     if (this.blink < 0) this.blink = 2 + Math.random() * 4;
   }
 
-  dispose() { this.ownKey = '-'; this.own?.dispose(); for (const k in this.paint) this.paint[k].dispose(); this.pic?.material.map?.dispose(); this.pic?.material.dispose(); this.group.removeFromParent(); }
+  dispose() { this.wear(null); this.ownKey = '-'; this.own?.dispose(); for (const k in this.paint) this.paint[k].dispose(); this.pic?.material.map?.dispose(); this.pic?.material.dispose(); this.group.removeFromParent(); }
 }
